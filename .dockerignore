@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+output/
+.git/
+.gitignore
+requirement.md
+madown.md
+

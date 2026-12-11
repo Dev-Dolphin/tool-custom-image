@@ -1,0 +1,2377 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Batch Image Studio — Xử lý ảnh hàng loạt</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+    href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+    href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-page: #f3f6fb;
+      --card-radius: 14px;
+      --console-bg: #0f172a;
+      --console-border: #1e293b;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: #1e293b;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .app-header {
+      background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%);
+      color: #fff;
+      border-radius: 0 0 20px 20px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    }
+
+    .studio-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: var(--card-radius);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    .card-section-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .drop-zone {
+      border: 2px dashed #94a3b8;
+      border-radius: 12px;
+      background: #f8fafc;
+      padding: 1.85rem 1.25rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.drag-over {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+
+    .drop-zone i {
+      font-size: 2.3rem;
+      color: #2563eb;
+    }
+
+    .file-preview-list {
+      max-height: 128px;
+      overflow-y: auto;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.82rem;
+      white-space: pre-line;
+    }
+
+    .mode-option {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      background: #fff;
+    }
+
+    .mode-option:hover {
+      border-color: #3b82f6;
+      background: #f8fafc;
+    }
+
+    .mode-option.active {
+      border-color: #2563eb;
+      background: #eff6ff;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+    }
+
+    .console-log {
+      background: var(--console-bg);
+      color: #e2e8f0;
+      border: 1px solid var(--console-border);
+      border-radius: 10px;
+      height: 320px;
+      overflow-y: auto;
+      padding: 0.85rem 1rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-ok {
+      color: #4ade80;
+    }
+
+    .log-err {
+      color: #f87171;
+    }
+
+    .log-info {
+      color: #38bdf8;
+    }
+
+    .log-warn {
+      color: #fbbf24;
+    }
+
+    .folder-list {
+      max-height: 340px;
+      overflow-y: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+    }
+
+    .folder-item {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .folder-item:hover {
+      background-color: #eff6ff;
+    }
+
+    .disabled-section {
+      opacity: 0.52;
+      pointer-events: none;
+    }
+
+    .nav-tabs .nav-link {
+      font-weight: 600;
+      color: #475569;
+    }
+
+    .nav-tabs .nav-link.active {
+      color: #1d4ed8;
+    }
+
+    /* Non-white transparency inspection backdrops */
+    .bg-check-dark {
+      background-color: #334155;
+      background-image:
+        linear-gradient(45deg, #475569 25%, transparent 25%),
+        linear-gradient(-45deg, #475569 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #475569 75%),
+        linear-gradient(-45deg, transparent 75%, #475569 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    .bg-check-light {
+      background-color: #cbd5e1;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+
+    .bg-solid-black {
+      background-color: #0f172a;
+    }
+
+    .bg-solid-green {
+      background-color: #15803d;
+    }
+
+    .bg-solid-blue {
+      background-color: #1d4ed8;
+    }
+
+    .bg-solid-pink {
+      background-color: #be185d;
+    }
+
+    .swatch-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid #cbd5e1;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .swatch-btn:hover {
+      transform: scale(1.1);
+    }
+
+    .swatch-btn.active {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.28);
+      transform: scale(1.08);
+    }
+
+    .preview-stage {
+      height: 240px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      padding: 8px;
+    }
+
+    .preview-stage img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      cursor: zoom-in;
+    }
+
+    .preview-overlay-spinner {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 0.85rem;
+      font-weight: 600;
+      backdrop-filter: blur(1px);
+    }
+
+    .gallery-thumb-stage {
+      height: 170px;
+      border-radius: 8px 8px 0 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 8px;
+      cursor: zoom-in;
+    }
+
+    .gallery-thumb-stage img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .lightbox-stage {
+      min-height: 360px;
+      max-height: 68vh;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      padding: 12px;
+    }
+
+    .lightbox-stage img {
+      max-width: 100%;
+      max-height: 64vh;
+      object-fit: contain;
+    }
+
+    #lightboxModal {
+      z-index: 1065;
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Header -->
+  <header class="app-header py-3 mb-4">
+    <div class="container">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+          <h1 class="h4 mb-1 fw-bold">
+            <i class="bi bi-images me-2"></i>Thảo Vip - Apple Studio
+          </h1>
+          <div class="small opacity-75">
+            Xử lý ảnh hàng loạt tốc độ cao full không che qua Web
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <span class="badge bg-light text-dark px-3 py-2 rounded-pill">
+            <i class="bi bi-cpu me-1 text-primary"></i>{{ max_workers }} luồng CPU
+          </span>
+          <span class="badge bg-success-subtle text-success-emphasis px-3 py-2 rounded-pill">
+            <i class="bi bi-box-seam me-1"></i>Docker &amp; LAN Ready
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container pb-5">
+    <div class="row g-4">
+      <!-- Left Column: Configuration -->
+      <div class="col-lg-7">
+        <!-- 1. Image Source Card -->
+        <div class="studio-card p-3 p-md-4 mb-4">
+          <div class="card-section-title mb-3">
+            <i class="bi bi-folder-symlink text-primary"></i>
+            <span>1. Chọn ảnh đầu vào từ máy của bạn</span>
+          </div>
+
+          <ul class="nav nav-tabs mb-3" id="sourceTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button class="nav-link active" id="tab-upload-btn" data-bs-toggle="tab" data-bs-target="#tab-upload"
+                type="button" role="tab" data-mode="upload">
+                <i class="bi bi-images me-1"></i>Chọn nhiều ảnh
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tab-client-folder-btn" data-bs-toggle="tab"
+                data-bs-target="#tab-client-folder" type="button" role="tab" data-mode="client_folder">
+                <i class="bi bi-folder2-open me-1"></i>Chọn cả thư mục (máy bạn)
+              </button>
+            </li>
+            {% if enable_server_browse %}
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tab-server-folder-btn" data-bs-toggle="tab"
+                data-bs-target="#tab-server-folder" type="button" role="tab" data-mode="server_folder">
+                <i class="bi bi-hdd-stack me-1"></i>Thư mục dùng chung (Server)
+              </button>
+            </li>
+            {% endif %}
+          </ul>
+
+          <div class="tab-content">
+            <!-- Tab 1: Select/Drag Multiple Images from User Device -->
+            <div class="tab-pane fade show active" id="tab-upload" role="tabpanel">
+              <input type="file" id="fileInput" class="d-none" accept="image/*,.jpg,.jpeg,.png,.webp,.bmp" multiple />
+              <div id="dropZone" class="drop-zone">
+                <i class="bi bi-cloud-upload d-block mb-2"></i>
+                <div class="fw-semibold mb-1">
+                  Kéo thả nhiều ảnh vào đây hoặc bấm để chọn từ máy tính / điện thoại
+                </div>
+                <div class="text-muted small">
+                  Hỗ trợ 200 – 500+ ảnh mỗi lượt (JPG, PNG, WEBP, BMP...)
+                </div>
+              </div>
+
+              <div id="uploadSummary" class="mt-3 d-none">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <div class="d-flex flex-wrap gap-2">
+                    <span class="badge text-bg-primary px-3 py-2" id="uploadCountBadge">0 ảnh</span>
+                    <span class="badge text-bg-secondary px-3 py-2" id="uploadSizeBadge">0 B</span>
+                  </div>
+                  <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddMoreFiles">
+                      <i class="bi bi-plus-lg me-1"></i>Thêm ảnh
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnClearFiles">
+                      <i class="bi bi-trash me-1"></i>Xóa hết
+                    </button>
+                  </div>
+                </div>
+                <div id="uploadFileList" class="file-preview-list text-muted"></div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Select Entire Folder Directly from User's PC -->
+            <div class="tab-pane fade" id="tab-client-folder" role="tabpanel">
+              <input type="file" id="clientFolderInput" class="d-none" webkitdirectory directory multiple />
+              <div id="clientFolderDropBtn" class="drop-zone">
+                <i class="bi bi-folder-fill d-block mb-2 text-warning"></i>
+                <div class="fw-semibold mb-1">
+                  Bấm để chọn cả thư mục chứa ảnh trên máy tính của bạn
+                </div>
+                <div class="text-muted small">
+                  Tự động lọc toàn bộ file ảnh <code>.jpg, .jpeg, .png, .webp, .bmp</code> trong thư mục
+                </div>
+              </div>
+
+              <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" id="clientIncludeSubfolders" checked />
+                <label class="form-check-label small" for="clientIncludeSubfolders">
+                  Bao gồm ảnh trong các thư mục con (đệ quy)
+                </label>
+              </div>
+
+              <div id="clientFolderSummary" class="mt-3 d-none">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="badge text-bg-dark px-2 py-2" id="clientFolderNameBadge">
+                      <i class="bi bi-folder2 me-1"></i>Thư mục
+                    </span>
+                    <span class="badge text-bg-success px-3 py-2" id="clientFolderCountBadge">0 ảnh</span>
+                    <span class="badge text-bg-secondary px-3 py-2" id="clientFolderSizeBadge">0 B</span>
+                  </div>
+                  <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnRepickClientFolder">
+                      <i class="bi bi-folder2-open me-1"></i>Đổi thư mục
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="btnClearClientFolder">
+                      <i class="bi bi-trash me-1"></i>Xóa
+                    </button>
+                  </div>
+                </div>
+                <div id="clientFolderFileList" class="file-preview-list text-muted"></div>
+              </div>
+              <div id="clientFolderEmptyWarn" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none"></div>
+            </div>
+
+            {% if enable_server_browse %}
+            <!-- Optional Tab 3: Shared Server Folder (only when ENABLE_SERVER_BROWSE=true) -->
+            <div class="tab-pane fade" id="tab-server-folder" role="tabpanel">
+              <div class="alert alert-info py-2 px-3 small mb-3">
+                <i class="bi bi-lightning-charge-fill me-1"></i>
+                Đọc trực tiếp từ thư mục chia sẻ gắn trên máy chủ (NAS / volume) không cần upload.
+              </div>
+
+              <label for="sourceDirInput" class="form-label small fw-semibold">
+                Đường dẫn thư mục dùng chung trên máy chủ
+              </label>
+              <div class="input-group mb-2">
+                <input type="text" class="form-control" id="sourceDirInput" placeholder="Chọn thư mục dùng chung..." />
+                <button class="btn btn-outline-primary" type="button" id="btnBrowseSource">
+                  <i class="bi bi-folder2-open me-1"></i>Chọn thư mục
+                </button>
+                <button class="btn btn-outline-secondary" type="button" id="btnRescanSource" title="Quét lại thư mục">
+                  <i class="bi bi-arrow-clockwise"></i>
+                </button>
+              </div>
+
+              <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="includeSubfolders" />
+                <label class="form-check-label small" for="includeSubfolders">
+                  Quét cả thư mục con (đệ quy)
+                </label>
+              </div>
+
+              <div id="folderScanStatus" class="d-none">
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                  <span class="badge text-bg-success px-3 py-2" id="folderCountBadge">0 ảnh</span>
+                  <span class="badge text-bg-secondary px-3 py-2" id="folderSizeBadge">0 B</span>
+                </div>
+                <div id="folderSampleList" class="file-preview-list text-muted"></div>
+              </div>
+              <div id="folderScanError" class="alert alert-warning py-2 px-3 small d-none mb-0"></div>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <!-- 2. Resize & Output Format -->
+        <div class="studio-card p-3 p-md-4 mb-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="card-section-title">
+              <i class="bi bi-aspect-ratio text-primary"></i>
+              <span>2. Resize, Định dạng &amp; Chất lượng ảnh</span>
+            </div>
+            <span class="badge text-bg-light border text-secondary">
+              <i class="bi bi-palette2 me-1 text-primary"></i>Giữ EXIF, ICC màu &amp; DPI
+            </span>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+              <label for="widthInput" class="form-label small fw-semibold">Width (px)</label>
+              <input type="number" class="form-control" id="widthInput" min="1" placeholder="Để trống = giữ nguyên" />
+            </div>
+            <div class="col-sm-6">
+              <label for="heightInput" class="form-label small fw-semibold">Height (px)</label>
+              <input type="number" class="form-control" id="heightInput" min="1" placeholder="Để trống = giữ nguyên" />
+            </div>
+          </div>
+
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="keepAspect" checked />
+            <label class="form-check-label small" for="keepAspect">
+              Giữ nguyên tỷ lệ khung hình (<code>LANCZOS</code>)
+            </label>
+          </div>
+
+          <div>
+            <label class="form-label small fw-semibold d-block">Định dạng ảnh xuất</label>
+            <div class="btn-group w-100" role="group" aria-label="Output format">
+              <input type="radio" class="btn-check" name="outputFormat" id="fmtPng" value="PNG" checked />
+              <label class="btn btn-outline-primary" for="fmtPng">
+                <strong>PNG</strong> <span class="small d-none d-sm-inline">(Nền trong suốt)</span>
+              </label>
+
+              <input type="radio" class="btn-check" name="outputFormat" id="fmtWebp" value="WEBP" />
+              <label class="btn btn-outline-primary" for="fmtWebp">
+                <strong>WEBP</strong> <span class="small d-none d-sm-inline">(Nhẹ + Trong suốt)</span>
+              </label>
+
+              <input type="radio" class="btn-check" name="outputFormat" id="fmtJpeg" value="JPEG" />
+              <label class="btn btn-outline-primary" for="fmtJpeg">
+                <strong>JPEG</strong> <span class="small d-none d-sm-inline">(Nền trắng)</span>
+              </label>
+            </div>
+            <div id="jpegNotice" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none">
+              <i class="bi bi-info-circle-fill me-1"></i>
+              Chọn <strong>JPEG</strong> sẽ tự động tắt tùy chọn tách nền trong suốt và fill nền trắng cho ảnh gốc có
+              kênh alpha.
+            </div>
+
+            <!-- Format-specific Quality Control -->
+            <div id="pngQualityNote" class="text-success small mt-2">
+              <i class="bi bi-shield-check me-1"></i>
+              <strong>PNG Lossless 100%:</strong> giữ nguyên chất lượng từng pixel, bảo toàn hồ sơ màu ICC &amp; DPI
+              gốc.
+            </div>
+
+            <div id="lossyQualityBox" class="mt-3 p-3 rounded bg-light border d-none">
+              <div id="webpLosslessRow" class="form-check form-switch mb-2 d-none">
+                <input class="form-check-input" type="checkbox" role="switch" id="webpLosslessToggle" />
+                <label class="form-check-label small fw-semibold" for="webpLosslessToggle">
+                  WEBP Lossless (giữ 100% chất lượng gốc, nhẹ hơn PNG)
+                </label>
+              </div>
+              <div id="qualitySliderWrap">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <label for="qualitySlider" class="form-label small fw-semibold mb-0">
+                    Chất lượng nén ảnh (Quality)
+                  </label>
+                  <span class="badge text-bg-primary" id="qualityValue">95</span>
+                </div>
+                <input type="range" class="form-range" id="qualitySlider" min="60" max="100" step="1" value="95" />
+                <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
+                  <span>60 (Nhẹ)</span>
+                  <span>95 (Mặc định — Siêu nét 4:4:4)</span>
+                  <span>100 (Tối đa)</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Optional Non-AI Quality Enhancement -->
+            <div class="border-top mt-3 pt-3">
+              <div class="row g-3 align-items-center">
+                <div class="col-sm-6">
+                  <label for="sharpenSelect" class="form-label small fw-semibold mb-1">
+                    <i class="bi bi-stars text-primary me-1"></i>Tăng độ nét (Unsharp Mask)
+                  </label>
+                  <select class="form-select form-select-sm" id="sharpenSelect">
+                    <option value="none" selected>Tắt (Giữ nguyên nét gốc)</option>
+                    <option value="light">Nhẹ (Khuyên dùng khi Resize)</option>
+                    <option value="medium">Vừa (Sắc nét rõ chi tiết)</option>
+                    <option value="strong">Mạnh (Ảnh hơi mờ / chữ nhỏ)</option>
+                  </select>
+                </div>
+                <div class="col-sm-6">
+                  <div class="form-check form-switch mt-sm-3 mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="autoEnhanceToggle" />
+                    <label class="form-check-label small fw-semibold" for="autoEnhanceToggle">
+                      Tối ưu ánh sáng &amp; màu sắc nhẹ
+                    </label>
+                  </div>
+                  <div class="text-muted" style="font-size: 0.74rem;">
+                    Tăng độ trong ảnh (không làm lệch màu viền trong suốt)
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. White Background Removal, Edge Smoothing & Live Preview -->
+        <div class="studio-card p-3 p-md-4 mb-4" id="bgCard">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="card-section-title">
+              <i class="bi bi-magic text-primary"></i>
+              <span>3. Tách nền trắng &amp; Làm mượt viền (Không AI)</span>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="removeBgToggle" />
+              <label class="form-check-label small fw-semibold" for="removeBgToggle">Bật tách nền</label>
+            </div>
+          </div>
+
+          <div id="bgSettingsPanel" class="mt-3 disabled-section">
+            <label class="form-label small fw-semibold">Chế độ tách nền</label>
+            <div class="row g-2 mb-3">
+              <div class="col-sm-6">
+                <label class="mode-option active d-block w-100" id="modeGlobalCard" for="bgModeGlobal">
+                  <div class="d-flex align-items-center gap-2 mb-1">
+                    <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeGlobal" value="global"
+                      checked />
+                    <span class="fw-semibold small">Global (Nhanh nhất)</span>
+                  </div>
+                  <div class="text-muted" style="font-size: 0.78rem;">
+                    Dùng NumPy lọc toàn bộ pixel trắng theo ngưỡng độ nhạy.
+                  </div>
+                </label>
+              </div>
+              <div class="col-sm-6">
+                <label class="mode-option d-block w-100" id="modeEdgeCard" for="bgModeEdge">
+                  <div class="d-flex align-items-center gap-2 mb-1">
+                    <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeEdge" value="edge" />
+                    <span class="fw-semibold small">Edge (Giữ chi tiết trắng)</span>
+                  </div>
+                  <div class="text-muted" style="font-size: 0.78rem;">
+                    Flood-fill loang từ các góc và cạnh ngoài vào, giữ vùng trắng bên trong.
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="toleranceSlider" class="form-label small fw-semibold mb-0">
+                  Độ nhạy màu trắng (Tolerance)
+                </label>
+                <span class="badge text-bg-primary" id="toleranceValue">25</span>
+              </div>
+              <input type="range" class="form-range" id="toleranceSlider" min="0" max="100" step="1" value="25" />
+              <div class="d-flex justify-content-between text-muted" style="font-size: 0.75rem;">
+                <span>0 (Chỉ trắng tinh #FFF)</span>
+                <span>25 (Mặc định)</span>
+                <span>100 (Mở rộng xám sáng)</span>
+              </div>
+            </div>
+
+            <div class="border-top pt-3">
+              <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="smoothEdgesToggle" checked />
+                  <label class="form-check-label small fw-semibold" for="smoothEdgesToggle">
+                    Làm mượt viền (Anti-aliasing &amp; khử viền trắng)
+                  </label>
+                </div>
+                <span class="badge text-bg-secondary" id="smoothRadiusValue">1.0 px</span>
+              </div>
+              <input type="range" class="form-range" id="smoothRadiusSlider" min="0.5" max="3.0" step="0.5"
+                value="1.0" />
+            </div>
+          </div>
+
+          <!-- Live Background Removal Preview Section -->
+          <div class="border-top mt-3 pt-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="fw-semibold small d-flex align-items-center gap-1 text-dark">
+                <i class="bi bi-eye-fill text-primary"></i>
+                <span>Xem trước tách nền (kiểm tra trên nền màu)</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <div class="form-check form-switch mb-0 small">
+                  <input class="form-check-input" type="checkbox" role="switch" id="autoPreviewToggle" checked />
+                  <label class="form-check-label text-muted" for="autoPreviewToggle">Tự cập nhật</label>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnRunPreview">
+                  <i class="bi bi-search me-1"></i>Xem trước ngay
+                </button>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <div class="input-group input-group-sm" style="max-width: 310px;">
+                <button class="btn btn-outline-secondary" type="button" id="btnPrevSample" title="Ảnh mẫu trước">
+                  <i class="bi bi-chevron-left"></i>
+                </button>
+                <select class="form-select" id="previewSampleSelect" aria-label="Chọn ảnh mẫu xem trước">
+                  <option value="">-- Chưa chọn ảnh nguồn --</option>
+                </select>
+                <button class="btn btn-outline-secondary" type="button" id="btnNextSample" title="Ảnh mẫu tiếp">
+                  <i class="bi bi-chevron-right"></i>
+                </button>
+              </div>
+
+              <div class="d-flex align-items-center gap-1" id="previewBackdropSwatches"
+                title="Đổi màu nền kiểm tra để soi vùng trong suốt & viền trắng">
+                <span class="small text-muted me-1">Nền soi:</span>
+                <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
+                  title="Caro tối (dễ soi nền trong suốt)"></button>
+                <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light"
+                  title="Caro sáng"></button>
+                <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black"
+                  title="Đen (soi viền trắng / halo cực rõ)"></button>
+                <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
+                  title="Xanh lá Chroma"></button>
+                <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
+                  title="Xanh dương"></button>
+                <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink"
+                  title="Hồng đậm"></button>
+              </div>
+            </div>
+
+            <div id="previewErrorBox" class="alert alert-warning py-2 px-3 small d-none mb-2"></div>
+
+            <div id="previewContainer" class="d-none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <span id="previewTransparencyBadge" class="badge text-bg-secondary px-2 py-1"></span>
+                <span id="previewMetaText" class="small text-muted"></span>
+              </div>
+
+              <div class="row g-2">
+                <div class="col-6">
+                  <div class="small fw-semibold text-muted mb-1 text-center">Ảnh gốc</div>
+                  <div class="preview-stage bg-check-dark" id="previewOrigStage">
+                    <img id="previewOrigImg" alt="Ảnh gốc" />
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="small fw-semibold text-primary mb-1 text-center">Sau xử lý (bấm để phóng to)</div>
+                  <div class="preview-stage bg-check-dark" id="previewResultStage">
+                    <img id="previewResultImg" alt="Ảnh sau xử lý" />
+                    <div id="previewSpinner" class="preview-overlay-spinner d-none">
+                      <span class="spinner-border spinner-border-sm me-2"></span>Đang tạo...
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Save ZIP on User's Device & Start Button -->
+        <div class="studio-card p-3 p-md-4">
+          <div class="card-section-title mb-3">
+            <i class="bi bi-file-earmark-zip text-primary"></i>
+            <span>4. Lưu file ZIP về máy của bạn</span>
+          </div>
+
+          <div class="mb-3">
+            <label for="zipNameInput" class="form-label small fw-semibold">
+              Tên file ZIP (tùy chọn)
+            </label>
+            <input type="text" class="form-control" id="zipNameInput"
+              placeholder="Để trống sẽ tự đặt theo ngày giờ (vd: processed_20261211_215900.zip)" />
+          </div>
+
+          <!-- Client-side Directory Picker (File System Access API when supported) -->
+          <div id="clientSaveFolderBox" class="mb-3 d-none">
+            <label class="form-label small fw-semibold">
+              Thư mục lưu trên máy tính của bạn (tùy chọn)
+            </label>
+            <div class="input-group">
+              <input type="text" class="form-control bg-light" id="clientSaveDirDisplay" readonly
+                placeholder="Mặc định: tải về thư mục Downloads của trình duyệt" />
+              <button class="btn btn-outline-primary" type="button" id="btnPickClientSaveDir">
+                <i class="bi bi-folder2-open me-1"></i>Chọn thư mục lưu
+              </button>
+              <button class="btn btn-outline-secondary d-none" type="button" id="btnClearClientSaveDir"
+                title="Dùng lại Downloads mặc định">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </div>
+            <div class="form-text">
+              File ZIP sau khi xử lý xong sẽ được ghi thẳng vào thư mục bạn chọn trên máy tính.
+            </div>
+          </div>
+
+          <!-- Info note for HTTP LAN / browsers without Directory Picker -->
+          <div id="clientSaveFallbackInfo" class="alert alert-light border py-2 px-3 small mb-3 d-none">
+            <i class="bi bi-download text-primary me-1"></i>
+            File ZIP sau khi xử lý sẽ được tải trực tiếp về máy tính / điện thoại của bạn.
+            {% if zip_ttl_minutes > 0 %}
+            <span class="text-muted">(File tạm trên máy chủ tự dọn sau {{ zip_ttl_minutes }} phút.)</span>
+            {% endif %}
+          </div>
+
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="autoDownloadZip" checked />
+            <label class="form-check-label small" for="autoDownloadZip">
+              Tự động lưu / tải file ZIP về máy ngay khi xử lý xong
+            </label>
+          </div>
+
+          {% if enable_server_browse %}
+          <div class="border-top pt-3 mb-3">
+            <div class="form-check form-switch mb-2">
+              <input class="form-check-input" type="checkbox" role="switch" id="alsoSaveServerToggle" />
+              <label class="form-check-label small fw-semibold" for="alsoSaveServerToggle">
+                Lưu thêm 1 bản trên thư mục dùng chung của Server
+              </label>
+            </div>
+            <div id="serverOutputGroup" class="input-group d-none">
+              <input type="text" class="form-control" id="outputDirInput" value="{{ default_output_dir }}" />
+              <button class="btn btn-outline-primary" type="button" id="btnBrowseOutput">
+                <i class="bi bi-folder2-open me-1"></i>Chọn thư mục Server
+              </button>
+            </div>
+          </div>
+          {% endif %}
+
+          <div id="startErrorBox" class="alert alert-danger py-2 px-3 small d-none"></div>
+
+          <button type="button" class="btn btn-primary btn-lg w-100 fw-semibold" id="btnStart">
+            <i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP
+          </button>
+        </div>
+      </div>
+
+      <!-- Right Column: Real-Time Progress & SSE Console Log -->
+      <div class="col-lg-5">
+        <div class="studio-card p-3 p-md-4 sticky-lg-top" style="top: 1rem;">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="card-section-title">
+              <i class="bi bi-terminal-fill text-primary"></i>
+              <span>5. Tiến trình thời gian thực (SSE)</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearLog">
+              <i class="bi bi-eraser me-1"></i>Xóa log
+            </button>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="mb-2 d-flex justify-content-between align-items-center small">
+            <span class="fw-semibold" id="progressStatusText">Sẵn sàng xử lý</span>
+            <span class="fw-bold text-primary" id="progressPercentText">0%</span>
+          </div>
+          <div class="progress mb-3" style="height: 18px; border-radius: 10px;">
+            <div class="progress-bar progress-bar-striped" id="progressBar" role="progressbar" style="width: 0%"
+              aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+          </div>
+
+          <!-- Stats pills -->
+          <div class="row g-2 mb-3 text-center">
+            <div class="col-4">
+              <div class="p-2 rounded bg-light border">
+                <div class="text-muted" style="font-size: 0.72rem;">Đã xử lý</div>
+                <div class="fw-bold" id="statProcessed">0 / 0</div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="p-2 rounded bg-success-subtle border border-success-subtle">
+                <div class="text-success-emphasis" style="font-size: 0.72rem;">Thành công</div>
+                <div class="fw-bold text-success" id="statSuccess">0</div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="p-2 rounded bg-danger-subtle border border-danger-subtle">
+                <div class="text-danger-emphasis" style="font-size: 0.72rem;">Lỗi</div>
+                <div class="fw-bold text-danger" id="statError">0</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Download Result Card -->
+          <div id="resultCard" class="alert alert-success p-3 mb-3 d-none">
+            <div class="fw-bold mb-1">
+              <i class="bi bi-check-circle-fill me-1"></i>Hoàn tất đóng gói ZIP!
+            </div>
+            <div class="small mb-1">
+              <strong>File:</strong> <span id="resultZipName"></span> (<span id="resultZipSize"></span>)
+            </div>
+            <div id="resultServerPathRow" class="small mb-1 text-break d-none">
+              <strong>Lưu trên Server:</strong> <code id="resultZipPath"></code>
+            </div>
+            <div id="resultClientSaveNote" class="small fw-semibold text-success-emphasis mb-2 d-none"></div>
+            <div class="small mb-2 text-muted" id="resultElapsedText"></div>
+            <div class="d-grid gap-2">
+              <button type="button" id="btnOpenZipGallery" class="btn btn-outline-primary fw-semibold">
+                <i class="bi bi-grid-3x3-gap-fill me-2"></i>Xem kiểm tra ảnh trong ZIP (trên nền màu)
+              </button>
+              <button type="button" id="btnSaveAsZip" class="btn btn-outline-success fw-semibold d-none">
+                <i class="bi bi-folder-check me-2"></i>Chọn thư mục lưu trên máy tính (Save As)
+              </button>
+              <a id="btnDownloadZip" href="#" class="btn btn-success w-100 fw-semibold">
+                <i class="bi bi-download me-2"></i>Tải file ZIP về máy
+              </a>
+            </div>
+          </div>
+
+          <!-- Console Log -->
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold text-secondary">Console Log</span>
+            <div class="form-check form-check-inline mb-0 me-0">
+              <input class="form-check-input" type="checkbox" id="autoScrollLog" checked />
+              <label class="form-check-label small text-muted" for="autoScrollLog">Tự cuộn</label>
+            </div>
+          </div>
+          <div id="consoleLog" class="console-log"><span class="log-info">[Hệ thống] Sẵn sàng. Chọn ảnh hoặc cả thư mục
+              trên máy bạn rồi bấm "Bắt đầu xử lý".</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  {% if enable_server_browse %}
+  <!-- Optional Shared Server Directory Browser Modal -->
+  <div class="modal fade" id="folderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="folderModalTitle">
+            <i class="bi bi-folder2-open text-primary me-2"></i>Chọn thư mục dùng chung trên Server
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="modalShortcuts" class="d-flex flex-wrap gap-1 mb-3"></div>
+
+          <div class="input-group input-group-sm mb-2">
+            <button class="btn btn-outline-secondary" type="button" id="btnModalUp" title="Lên 1 cấp">
+              <i class="bi bi-arrow-up"></i> Lên
+            </button>
+            <input type="text" class="form-control font-monospace" id="modalPathInput"
+              placeholder="Nhập đường dẫn..." />
+            <button class="btn btn-outline-primary" type="button" id="btnModalGo">Đi tới</button>
+          </div>
+
+          <div class="input-group input-group-sm mb-3" id="newFolderBar">
+            <input type="text" class="form-control" id="newFolderNameInput" placeholder="Tên thư mục con mới..." />
+            <button class="btn btn-outline-success" type="button" id="btnCreateSubfolder">
+              <i class="bi bi-folder-plus me-1"></i>Tạo thư mục
+            </button>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2 small text-muted">
+            <span id="modalCurrentInfo">Đang tải...</span>
+            <span id="modalImageCountBadge" class="badge text-bg-light border d-none">0 ảnh</span>
+          </div>
+
+          <div id="modalError" class="alert alert-danger py-2 px-3 small d-none"></div>
+          <div class="list-group list-group-flush folder-list" id="modalFolderList"></div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <div class="small text-muted text-truncate" style="max-width: 60%;" id="modalSelectedPreview"></div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Hủy</button>
+            <button type="button" class="btn btn-primary" id="btnConfirmFolder">
+              <i class="bi bi-check2 me-1"></i>Chọn thư mục này
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ZIP Results Visual Inspection Gallery Modal -->
+  <div class="modal fade" id="zipGalleryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header flex-wrap gap-2">
+          <div>
+            <h5 class="modal-title fw-bold mb-0">
+              <i class="bi bi-images text-primary me-2"></i>Kiểm tra ảnh kết quả trong ZIP
+            </h5>
+            <div class="small text-muted" id="gallerySubtitle"></div>
+          </div>
+          <div class="d-flex align-items-center gap-2 ms-auto me-2">
+            <span class="small text-muted">Nền soi:</span>
+            <div class="d-flex align-items-center gap-1" id="galleryBackdropSwatches">
+              <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
+                title="Caro tối"></button>
+              <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light"
+                title="Caro sáng"></button>
+              <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black"
+                title="Đen (soi viền trắng)"></button>
+              <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
+                title="Xanh lá Chroma"></button>
+              <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
+                title="Xanh dương"></button>
+              <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink" title="Hồng đậm"></button>
+            </div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div id="galleryError" class="alert alert-danger py-2 px-3 small d-none"></div>
+          <div id="galleryGrid" class="row row-cols-2 row-cols-sm-3 row-cols-md-4 g-3"></div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <div class="small text-muted" id="galleryPageInfo">Trang 1 / 1</div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnGalleryPrev">
+              <i class="bi bi-chevron-left me-1"></i>Trang trước
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnGalleryNext">
+              Trang sau<i class="bi bi-chevron-right ms-1"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" data-bs-dismiss="modal">Đóng</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zoom Lightbox Modal for Edge Inspection -->
+  <div class="modal fade" id="lightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header py-2 flex-wrap gap-2">
+          <h6 class="modal-title fw-bold text-truncate mb-0" id="lightboxTitle">Soi chi tiết ảnh</h6>
+          <div class="d-flex align-items-center gap-1 ms-auto me-2" id="lightboxBackdropSwatches">
+            <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
+              title="Caro tối"></button>
+            <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light" title="Caro sáng"></button>
+            <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black" title="Đen"></button>
+            <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
+              title="Xanh lá Chroma"></button>
+            <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue" title="Xanh dương"></button>
+            <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink" title="Hồng đậm"></button>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-2">
+          <div id="lightboxStage" class="lightbox-stage bg-check-dark">
+            <img id="lightboxImg" alt="Ảnh phóng to" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+    integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz"
+    crossorigin="anonymous"></script>
+  <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+  <script>
+    (() => {
+      // ---------------------------------------------------------------------
+      // Config & State
+      // ---------------------------------------------------------------------
+      const ENABLE_SERVER_BROWSE = {{ 'true' if enable_server_browse else 'false' }
+    };
+    const SUPPORTED_EXT_RE = /\.(jpg|jpeg|png|webp|bmp)$/i;
+    const SUPPORTS_DIR_PICKER = typeof window.showDirectoryPicker === "function";
+    const SUPPORTS_SAVE_PICKER = typeof window.showSaveFilePicker === "function";
+
+    let activeSourceMode = "upload"; // "upload" | "client_folder" | "server_folder"
+    let selectedFiles = [];          // Tab 1: individual files
+    let clientFolderRawFiles = [];   // Tab 2: all files returned by webkitdirectory
+    let clientFolderFiles = [];      // Tab 2: filtered image files
+    let clientFolderRootName = "";
+    let scannedFolderItems = [];     // Tab 3 (optional server): [{ name, path }, ...]
+
+    let clientSaveDirHandle = null;  // File System Access API DirectoryHandle on user's PC
+    let activeEventSource = null;
+    let isProcessing = false;
+    let lastCompletedJob = null;     // { job_id, zip_filename, download_url }
+
+    // Preview & Backdrop state
+    const BACKDROP_CLASSES = [
+      "bg-check-dark",
+      "bg-check-light",
+      "bg-solid-black",
+      "bg-solid-green",
+      "bg-solid-blue",
+      "bg-solid-pink",
+    ];
+    let currentBackdrop = "bg-check-dark";
+    let previewVisible = false;
+    let previewDebounceTimer = null;
+    let previewAbortController = null;
+    let galleryPage = 1;
+    let galleryTotalPages = 1;
+
+    const zipGalleryModal = new bootstrap.Modal(document.getElementById("zipGalleryModal"));
+    const lightboxModal = new bootstrap.Modal(document.getElementById("lightboxModal"));
+
+    // ---------------------------------------------------------------------
+    // DOM Elements
+    // ---------------------------------------------------------------------
+    const fileInput = document.getElementById("fileInput");
+    const dropZone = document.getElementById("dropZone");
+    const uploadSummary = document.getElementById("uploadSummary");
+    const uploadCountBadge = document.getElementById("uploadCountBadge");
+    const uploadSizeBadge = document.getElementById("uploadSizeBadge");
+    const uploadFileList = document.getElementById("uploadFileList");
+    const btnAddMoreFiles = document.getElementById("btnAddMoreFiles");
+    const btnClearFiles = document.getElementById("btnClearFiles");
+
+    const clientFolderInput = document.getElementById("clientFolderInput");
+    const clientFolderDropBtn = document.getElementById("clientFolderDropBtn");
+    const clientIncludeSubfolders = document.getElementById("clientIncludeSubfolders");
+    const clientFolderSummary = document.getElementById("clientFolderSummary");
+    const clientFolderNameBadge = document.getElementById("clientFolderNameBadge");
+    const clientFolderCountBadge = document.getElementById("clientFolderCountBadge");
+    const clientFolderSizeBadge = document.getElementById("clientFolderSizeBadge");
+    const clientFolderFileList = document.getElementById("clientFolderFileList");
+    const clientFolderEmptyWarn = document.getElementById("clientFolderEmptyWarn");
+    const btnRepickClientFolder = document.getElementById("btnRepickClientFolder");
+    const btnClearClientFolder = document.getElementById("btnClearClientFolder");
+
+    const widthInput = document.getElementById("widthInput");
+    const heightInput = document.getElementById("heightInput");
+    const keepAspect = document.getElementById("keepAspect");
+    const formatRadios = document.querySelectorAll('input[name="outputFormat"]');
+    const jpegNotice = document.getElementById("jpegNotice");
+    const pngQualityNote = document.getElementById("pngQualityNote");
+    const lossyQualityBox = document.getElementById("lossyQualityBox");
+    const webpLosslessRow = document.getElementById("webpLosslessRow");
+    const webpLosslessToggle = document.getElementById("webpLosslessToggle");
+    const qualitySliderWrap = document.getElementById("qualitySliderWrap");
+    const qualitySlider = document.getElementById("qualitySlider");
+    const qualityValue = document.getElementById("qualityValue");
+    const sharpenSelect = document.getElementById("sharpenSelect");
+    const autoEnhanceToggle = document.getElementById("autoEnhanceToggle");
+
+    const removeBgToggle = document.getElementById("removeBgToggle");
+    const bgSettingsPanel = document.getElementById("bgSettingsPanel");
+    const bgModeRadios = document.querySelectorAll('input[name="bgMode"]');
+    const modeGlobalCard = document.getElementById("modeGlobalCard");
+    const modeEdgeCard = document.getElementById("modeEdgeCard");
+    const toleranceSlider = document.getElementById("toleranceSlider");
+    const toleranceValue = document.getElementById("toleranceValue");
+    const smoothEdgesToggle = document.getElementById("smoothEdgesToggle");
+    const smoothRadiusSlider = document.getElementById("smoothRadiusSlider");
+    const smoothRadiusValue = document.getElementById("smoothRadiusValue");
+
+    const zipNameInput = document.getElementById("zipNameInput");
+    const clientSaveFolderBox = document.getElementById("clientSaveFolderBox");
+    const clientSaveDirDisplay = document.getElementById("clientSaveDirDisplay");
+    const btnPickClientSaveDir = document.getElementById("btnPickClientSaveDir");
+    const btnClearClientSaveDir = document.getElementById("btnClearClientSaveDir");
+    const clientSaveFallbackInfo = document.getElementById("clientSaveFallbackInfo");
+    const autoDownloadZip = document.getElementById("autoDownloadZip");
+    const startErrorBox = document.getElementById("startErrorBox");
+    const btnStart = document.getElementById("btnStart");
+
+    const progressBar = document.getElementById("progressBar");
+    const progressStatusText = document.getElementById("progressStatusText");
+    const progressPercentText = document.getElementById("progressPercentText");
+    const statProcessed = document.getElementById("statProcessed");
+    const statSuccess = document.getElementById("statSuccess");
+    const statError = document.getElementById("statError");
+    const resultCard = document.getElementById("resultCard");
+    const resultZipName = document.getElementById("resultZipName");
+    const resultZipSize = document.getElementById("resultZipSize");
+    const resultServerPathRow = document.getElementById("resultServerPathRow");
+    const resultZipPath = document.getElementById("resultZipPath");
+    const resultClientSaveNote = document.getElementById("resultClientSaveNote");
+    const resultElapsedText = document.getElementById("resultElapsedText");
+    const btnOpenZipGallery = document.getElementById("btnOpenZipGallery");
+    const btnSaveAsZip = document.getElementById("btnSaveAsZip");
+    const btnDownloadZip = document.getElementById("btnDownloadZip");
+    const consoleLog = document.getElementById("consoleLog");
+    const autoScrollLog = document.getElementById("autoScrollLog");
+    const btnClearLog = document.getElementById("btnClearLog");
+
+    // Preview DOM
+    const autoPreviewToggle = document.getElementById("autoPreviewToggle");
+    const btnRunPreview = document.getElementById("btnRunPreview");
+    const btnPrevSample = document.getElementById("btnPrevSample");
+    const btnNextSample = document.getElementById("btnNextSample");
+    const previewSampleSelect = document.getElementById("previewSampleSelect");
+    const previewErrorBox = document.getElementById("previewErrorBox");
+    const previewContainer = document.getElementById("previewContainer");
+    const previewTransparencyBadge = document.getElementById("previewTransparencyBadge");
+    const previewMetaText = document.getElementById("previewMetaText");
+    const previewOrigStage = document.getElementById("previewOrigStage");
+    const previewResultStage = document.getElementById("previewResultStage");
+    const previewOrigImg = document.getElementById("previewOrigImg");
+    const previewResultImg = document.getElementById("previewResultImg");
+    const previewSpinner = document.getElementById("previewSpinner");
+
+    // ZIP Gallery & Lightbox DOM
+    const gallerySubtitle = document.getElementById("gallerySubtitle");
+    const galleryError = document.getElementById("galleryError");
+    const galleryGrid = document.getElementById("galleryGrid");
+    const galleryPageInfo = document.getElementById("galleryPageInfo");
+    const btnGalleryPrev = document.getElementById("btnGalleryPrev");
+    const btnGalleryNext = document.getElementById("btnGalleryNext");
+    const lightboxTitle = document.getElementById("lightboxTitle");
+    const lightboxStage = document.getElementById("lightboxStage");
+    const lightboxImg = document.getElementById("lightboxImg");
+
+    // Optional Server Browse DOM (exists only when ENABLE_SERVER_BROWSE=true)
+    const sourceDirInput = document.getElementById("sourceDirInput");
+    const includeSubfolders = document.getElementById("includeSubfolders");
+    const alsoSaveServerToggle = document.getElementById("alsoSaveServerToggle");
+    const serverOutputGroup = document.getElementById("serverOutputGroup");
+    const outputDirInput = document.getElementById("outputDirInput");
+
+    // Initialize Client-side Save UI capability
+    if (SUPPORTS_DIR_PICKER) {
+      clientSaveFolderBox.classList.remove("d-none");
+    } else {
+      clientSaveFallbackInfo.classList.remove("d-none");
+    }
+    if (SUPPORTS_SAVE_PICKER) {
+      btnSaveAsZip.classList.remove("d-none");
+    }
+
+    // ---------------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------------
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "0 B";
+      const units = ["B", "KB", "MB", "GB"];
+      let i = 0;
+      let val = bytes;
+      while (val >= 1024 && i < units.length - 1) {
+        val /= 1024;
+        i++;
+      }
+      return `${val.toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+    }
+
+    function formatDuration(ms) {
+      if (ms < 1000) return `${ms} ms`;
+      return `${(ms / 1000).toFixed(2)} giây`;
+    }
+
+    function getSelectedFormat() {
+      const checked = document.querySelector('input[name="outputFormat"]:checked');
+      return checked ? checked.value : "PNG";
+    }
+
+    function getSelectedBgMode() {
+      const checked = document.querySelector('input[name="bgMode"]:checked');
+      return checked ? checked.value : "global";
+    }
+
+    function appendLog(text, cls = "") {
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = text;
+      consoleLog.appendChild(line);
+
+      while (consoleLog.childElementCount > 1500) {
+        consoleLog.removeChild(consoleLog.firstChild);
+      }
+
+      if (autoScrollLog.checked) {
+        consoleLog.scrollTop = consoleLog.scrollHeight;
+      }
+    }
+
+    function showStartError(msg) {
+      if (!msg) {
+        startErrorBox.classList.add("d-none");
+        startErrorBox.textContent = "";
+        return;
+      }
+      startErrorBox.textContent = msg;
+      startErrorBox.classList.remove("d-none");
+    }
+
+    // ---------------------------------------------------------------------
+    // Tab switching
+    // ---------------------------------------------------------------------
+    document.querySelectorAll('#sourceTabs button[data-bs-toggle="tab"]').forEach((btn) => {
+      btn.addEventListener("shown.bs.tab", (e) => {
+        activeSourceMode = e.target.getAttribute("data-mode") || "upload";
+        showStartError("");
+        refreshPreviewSampleOptions();
+        if (previewVisible && autoPreviewToggle.checked) {
+          schedulePreview(150);
+        }
+      });
+    });
+
+    // ---------------------------------------------------------------------
+    // Tab 1: Drag & Drop + Multi-File Selection on User Device
+    // ---------------------------------------------------------------------
+    function renderSelectedFiles() {
+      if (selectedFiles.length === 0) {
+        uploadSummary.classList.add("d-none");
+        uploadFileList.textContent = "";
+        refreshPreviewSampleOptions();
+        return;
+      }
+      uploadSummary.classList.remove("d-none");
+      const totalBytes = selectedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+      uploadCountBadge.textContent = `${selectedFiles.length} ảnh đã chọn`;
+      uploadSizeBadge.textContent = formatBytes(totalBytes);
+
+      const maxDisplay = 40;
+      const lines = selectedFiles
+        .slice(0, maxDisplay)
+        .map((f, idx) => `${idx + 1}. ${f.name} (${formatBytes(f.size)})`);
+      if (selectedFiles.length > maxDisplay) {
+        lines.push(`... và ${selectedFiles.length - maxDisplay} ảnh khác`);
+      }
+      uploadFileList.textContent = lines.join("\n");
+      refreshPreviewSampleOptions();
+      if (previewVisible && autoPreviewToggle.checked) {
+        schedulePreview(150);
+      }
+    }
+
+    function addFiles(fileList) {
+      const incoming = Array.from(fileList || []);
+      if (!incoming.length) return;
+      selectedFiles = selectedFiles.concat(incoming);
+      renderSelectedFiles();
+      showStartError("");
+    }
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    btnAddMoreFiles.addEventListener("click", () => fileInput.click());
+    btnClearFiles.addEventListener("click", () => {
+      selectedFiles = [];
+      fileInput.value = "";
+      previewVisible = false;
+      previewContainer.classList.add("d-none");
+      renderSelectedFiles();
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      addFiles(e.target.files);
+      fileInput.value = "";
+    });
+
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.add("drag-over");
+      });
+    });
+
+    ["dragleave", "drop"].forEach((evt) => {
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropZone.classList.remove("drag-over");
+      });
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+      if (e.dataTransfer && e.dataTransfer.files) {
+        addFiles(e.dataTransfer.files);
+      }
+    });
+
+    // ---------------------------------------------------------------------
+    // Tab 2: Entire Folder Selection on User's Own Computer (webkitdirectory)
+    // ---------------------------------------------------------------------
+    function filterAndRenderClientFolder() {
+      clientFolderEmptyWarn.classList.add("d-none");
+      if (clientFolderRawFiles.length === 0) {
+        clientFolderFiles = [];
+        clientFolderSummary.classList.add("d-none");
+        refreshPreviewSampleOptions();
+        return;
+      }
+
+      const allowSub = clientIncludeSubfolders.checked;
+      clientFolderFiles = clientFolderRawFiles.filter((f) => {
+        if (!SUPPORTED_EXT_RE.test(f.name)) return false;
+        if (!allowSub && f.webkitRelativePath) {
+          const parts = f.webkitRelativePath.split("/");
+          if (parts.length > 2) return false;
+        }
+        return true;
+      });
+
+      clientFolderFiles.sort((a, b) =>
+        (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name)
+      );
+
+      if (clientFolderFiles.length === 0) {
+        clientFolderSummary.classList.add("d-none");
+        clientFolderEmptyWarn.textContent =
+          `Không tìm thấy ảnh hợp lệ (.jpg, .jpeg, .png, .webp, .bmp) trong "${clientFolderRootName}"${allowSub ? "" : " (thử bật 'Bao gồm ảnh trong các thư mục con')"}.`;
+        clientFolderEmptyWarn.classList.remove("d-none");
+        refreshPreviewSampleOptions();
+        return;
+      }
+
+      const totalBytes = clientFolderFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+      clientFolderSummary.classList.remove("d-none");
+      clientFolderNameBadge.innerHTML = `<i class="bi bi-folder2 me-1"></i>`;
+      clientFolderNameBadge.appendChild(document.createTextNode(clientFolderRootName || "Thư mục đã chọn"));
+      clientFolderCountBadge.textContent = `${clientFolderFiles.length} ảnh`;
+      clientFolderSizeBadge.textContent = formatBytes(totalBytes);
+
+      const maxDisplay = 40;
+      const lines = clientFolderFiles
+        .slice(0, maxDisplay)
+        .map((f, idx) => `${idx + 1}. ${f.webkitRelativePath || f.name} (${formatBytes(f.size)})`);
+      if (clientFolderFiles.length > maxDisplay) {
+        lines.push(`... và ${clientFolderFiles.length - maxDisplay} ảnh khác`);
+      }
+      clientFolderFileList.textContent = lines.join("\n");
+
+      refreshPreviewSampleOptions();
+      if (previewVisible && autoPreviewToggle.checked) {
+        schedulePreview(150);
+      }
+    }
+
+    clientFolderDropBtn.addEventListener("click", () => clientFolderInput.click());
+    btnRepickClientFolder.addEventListener("click", () => clientFolderInput.click());
+    btnClearClientFolder.addEventListener("click", () => {
+      clientFolderRawFiles = [];
+      clientFolderFiles = [];
+      clientFolderRootName = "";
+      clientFolderInput.value = "";
+      previewVisible = false;
+      previewContainer.classList.add("d-none");
+      filterAndRenderClientFolder();
+    });
+
+    clientFolderInput.addEventListener("change", (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      clientFolderRawFiles = files;
+      const firstRel = files[0].webkitRelativePath || "";
+      clientFolderRootName = firstRel.includes("/") ? firstRel.split("/")[0] : "Thư mục đã chọn";
+      clientFolderInput.value = "";
+      showStartError("");
+      filterAndRenderClientFolder();
+    });
+
+    clientIncludeSubfolders.addEventListener("change", filterAndRenderClientFolder);
+
+    // ---------------------------------------------------------------------
+    // Client-side Save Folder Picker (File System Access API)
+    // ---------------------------------------------------------------------
+    btnPickClientSaveDir.addEventListener("click", async () => {
+      if (!SUPPORTS_DIR_PICKER) return;
+      try {
+        const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+        clientSaveDirHandle = handle;
+        clientSaveDirDisplay.value = `Thư mục máy bạn: ${handle.name}`;
+        btnClearClientSaveDir.classList.remove("d-none");
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          showStartError(`Không thể mở thư mục lưu: ${err.message}`);
+        }
+      }
+    });
+
+    btnClearClientSaveDir.addEventListener("click", () => {
+      clientSaveDirHandle = null;
+      clientSaveDirDisplay.value = "";
+      btnClearClientSaveDir.classList.add("d-none");
+    });
+
+    async function saveZipToDirectoryHandle(downloadUrl, filename, dirHandle) {
+      const res = await fetch(downloadUrl);
+      if (!res.ok) throw new Error("Không thể tải file ZIP từ máy chủ.");
+      const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
+      const writable = await fileHandle.createWritable();
+      if (res.body && typeof res.body.pipeTo === "function") {
+        await res.body.pipeTo(writable);
+      } else {
+        const blob = await res.blob();
+        await writable.write(blob);
+        await writable.close();
+      }
+    }
+
+    async function saveZipWithPicker(downloadUrl, filename) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: "ZIP Archive", accept: { "application/zip": [".zip"] } }],
+      });
+      const res = await fetch(downloadUrl);
+      if (!res.ok) throw new Error("Không thể tải file ZIP từ máy chủ.");
+      const writable = await handle.createWritable();
+      if (res.body && typeof res.body.pipeTo === "function") {
+        await res.body.pipeTo(writable);
+      } else {
+        const blob = await res.blob();
+        await writable.write(blob);
+        await writable.close();
+      }
+      return handle.name;
+    }
+
+    function triggerBrowserDownload(downloadUrl, filename) {
+      const a = document.createElement("a");
+      a.href = downloadUrl;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    btnSaveAsZip.addEventListener("click", async () => {
+      if (!lastCompletedJob || !SUPPORTS_SAVE_PICKER) return;
+      try {
+        const savedName = await saveZipWithPicker(
+          lastCompletedJob.download_url,
+          lastCompletedJob.zip_filename
+        );
+        resultClientSaveNote.textContent = `✔ Đã lưu file "${savedName}" vào thư mục bạn chọn trên máy tính.`;
+        resultClientSaveNote.classList.remove("d-none");
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          appendLog(`[Cảnh báo] Không thể lưu trực tiếp: ${err.message}`, "log-warn");
+        }
+      }
+    });
+
+    // ---------------------------------------------------------------------
+    // Format & Background Removal UI Sync
+    // ---------------------------------------------------------------------
+    function syncBgUI() {
+      const fmt = getSelectedFormat();
+      const isJpeg = fmt === "JPEG";
+      const isWebp = fmt === "WEBP";
+      const isPng = fmt === "PNG";
+
+      if (isJpeg) {
+        jpegNotice.classList.remove("d-none");
+        removeBgToggle.checked = false;
+        removeBgToggle.disabled = true;
+      } else {
+        jpegNotice.classList.add("d-none");
+        removeBgToggle.disabled = false;
+      }
+
+      pngQualityNote.classList.toggle("d-none", !isPng);
+      lossyQualityBox.classList.toggle("d-none", isPng);
+      webpLosslessRow.classList.toggle("d-none", !isWebp);
+      qualitySliderWrap.classList.toggle("disabled-section", isWebp && webpLosslessToggle.checked);
+
+      const bgEnabled = !isJpeg && removeBgToggle.checked;
+      bgSettingsPanel.classList.toggle("disabled-section", !bgEnabled);
+
+      const mode = getSelectedBgMode();
+      modeGlobalCard.classList.toggle("active", mode === "global");
+      modeEdgeCard.classList.toggle("active", mode === "edge");
+
+      smoothRadiusSlider.disabled = !smoothEdgesToggle.checked;
+    }
+
+    function onProcessingOptionChanged(delayMs = 220) {
+      if (previewVisible && autoPreviewToggle.checked) {
+        schedulePreview(delayMs);
+      }
+    }
+
+    formatRadios.forEach((r) => r.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); }));
+    removeBgToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
+    bgModeRadios.forEach((r) => r.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); }));
+    smoothEdgesToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
+    webpLosslessToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(150); });
+    qualitySlider.addEventListener("input", () => {
+      qualityValue.textContent = qualitySlider.value;
+      onProcessingOptionChanged(220);
+    });
+    sharpenSelect.addEventListener("change", () => onProcessingOptionChanged(120));
+    autoEnhanceToggle.addEventListener("change", () => onProcessingOptionChanged(120));
+    widthInput.addEventListener("change", () => onProcessingOptionChanged(250));
+    heightInput.addEventListener("change", () => onProcessingOptionChanged(250));
+    keepAspect.addEventListener("change", () => onProcessingOptionChanged(150));
+
+    toleranceSlider.addEventListener("input", () => {
+      toleranceValue.textContent = toleranceSlider.value;
+      onProcessingOptionChanged(220);
+    });
+    smoothRadiusSlider.addEventListener("input", () => {
+      smoothRadiusValue.textContent = `${parseFloat(smoothRadiusSlider.value).toFixed(1)} px`;
+      onProcessingOptionChanged(220);
+    });
+
+    syncBgUI();
+
+    // ---------------------------------------------------------------------
+    // Backdrop Swatch Switcher (Non-white background for transparency check)
+    // ---------------------------------------------------------------------
+    function applyBackdrop(bgClass) {
+      currentBackdrop = bgClass;
+      document.querySelectorAll(".swatch-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.bg === bgClass);
+      });
+      [previewOrigStage, previewResultStage, lightboxStage].forEach((el) => {
+        if (!el) return;
+        BACKDROP_CLASSES.forEach((c) => el.classList.remove(c));
+        el.classList.add(bgClass);
+      });
+      document.querySelectorAll(".gallery-thumb-stage").forEach((el) => {
+        BACKDROP_CLASSES.forEach((c) => el.classList.remove(c));
+        el.classList.add(bgClass);
+      });
+    }
+
+    document.querySelectorAll(".swatch-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyBackdrop(btn.dataset.bg));
+    });
+
+    // ---------------------------------------------------------------------
+    // Live Single-Image Preview Before Batch
+    // ---------------------------------------------------------------------
+    function getActiveClientFiles() {
+      return activeSourceMode === "client_folder" ? clientFolderFiles : selectedFiles;
+    }
+
+    function getPreviewSampleList() {
+      if (activeSourceMode === "server_folder") {
+        return scannedFolderItems.map((item, idx) => ({
+          value: String(idx),
+          label: `${idx + 1}. ${item.name}`,
+        }));
+      }
+      const files = getActiveClientFiles();
+      return files.slice(0, 50).map((f, idx) => ({
+        value: String(idx),
+        label: `${idx + 1}. ${f.webkitRelativePath || f.name}`,
+      }));
+    }
+
+    function refreshPreviewSampleOptions() {
+      const list = getPreviewSampleList();
+      const prevVal = previewSampleSelect.value;
+      previewSampleSelect.innerHTML = "";
+
+      if (list.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        if (activeSourceMode === "client_folder") {
+          opt.textContent = "-- Chọn thư mục trên máy bạn để xem trước --";
+        } else if (activeSourceMode === "server_folder") {
+          opt.textContent = "-- Quét thư mục Server để xem trước --";
+        } else {
+          opt.textContent = "-- Chọn ảnh ở mục 1 để xem trước --";
+        }
+        previewSampleSelect.appendChild(opt);
+        btnPrevSample.disabled = true;
+        btnNextSample.disabled = true;
+        return;
+      }
+
+      list.forEach((item) => {
+        const opt = document.createElement("option");
+        opt.value = item.value;
+        opt.textContent = item.label;
+        previewSampleSelect.appendChild(opt);
+      });
+
+      const hasPrev = list.some((i) => i.value === prevVal);
+      previewSampleSelect.value = hasPrev ? prevVal : list[0].value;
+      btnPrevSample.disabled = list.length <= 1;
+      btnNextSample.disabled = list.length <= 1;
+    }
+
+    function schedulePreview(delayMs = 200) {
+      if (previewDebounceTimer) clearTimeout(previewDebounceTimer);
+      previewDebounceTimer = setTimeout(() => {
+        runPreview(false);
+      }, delayMs);
+    }
+
+    function buildCurrentOptionsObject() {
+      const outputFormat = getSelectedFormat();
+      return {
+        width: widthInput.value.trim(),
+        height: heightInput.value.trim(),
+        keep_aspect: keepAspect.checked,
+        output_format: outputFormat,
+        quality: qualitySlider.value,
+        webp_lossless: outputFormat === "WEBP" && webpLosslessToggle.checked,
+        sharpen: sharpenSelect.value,
+        auto_enhance: autoEnhanceToggle.checked,
+        remove_bg: outputFormat !== "JPEG" && removeBgToggle.checked,
+        bg_mode: getSelectedBgMode(),
+        tolerance: toleranceSlider.value,
+        smooth_edges: smoothEdgesToggle.checked,
+        smooth_radius: smoothRadiusSlider.value,
+      };
+    }
+
+    async function runPreview(showEmptyError = true) {
+      previewErrorBox.classList.add("d-none");
+      const idx = parseInt(previewSampleSelect.value, 10);
+
+      if (activeSourceMode === "server_folder") {
+        if (scannedFolderItems.length === 0 || Number.isNaN(idx) || !scannedFolderItems[idx]) {
+          if (showEmptyError) {
+            previewErrorBox.textContent = "Vui lòng chọn thư mục có ảnh ở tab Server để xem trước.";
+            previewErrorBox.classList.remove("d-none");
+          }
+          return;
+        }
+      } else {
+        const files = getActiveClientFiles();
+        if (files.length === 0 || Number.isNaN(idx) || !files[idx]) {
+          if (showEmptyError) {
+            previewErrorBox.textContent = "Vui lòng chọn ít nhất 1 ảnh hoặc thư mục ảnh ở mục 1 để xem trước.";
+            previewErrorBox.classList.remove("d-none");
+          }
+          return;
+        }
+      }
+
+      if (previewAbortController) {
+        previewAbortController.abort();
+      }
+      previewAbortController = new AbortController();
+      previewVisible = true;
+      previewContainer.classList.remove("d-none");
+      previewSpinner.classList.remove("d-none");
+
+      const opts = buildCurrentOptionsObject();
+
+      try {
+        let res;
+        if (activeSourceMode === "server_folder") {
+          res = await fetch("/api/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...opts,
+              source_file: scannedFolderItems[idx].path,
+            }),
+            signal: previewAbortController.signal,
+          });
+        } else {
+          const fd = new FormData();
+          Object.entries(opts).forEach(([k, v]) => fd.append(k, String(v)));
+          const sampleFile = getActiveClientFiles()[idx];
+          fd.append("file", sampleFile, sampleFile.name);
+          res = await fetch("/api/preview", {
+            method: "POST",
+            body: fd,
+            signal: previewAbortController.signal,
+          });
+        }
+
+        const data = await res.json();
+        if (!res.ok) {
+          previewErrorBox.textContent = data.error || "Không thể xem trước ảnh này.";
+          previewErrorBox.classList.remove("d-none");
+          return;
+        }
+
+        previewOrigImg.src = data.orig_data_url;
+        previewResultImg.src = data.preview_data_url;
+        previewResultImg.dataset.title = `${data.src_name} (${data.output_format} • ${data.out_width}×${data.out_height})`;
+        previewOrigImg.dataset.title = `Ảnh gốc: ${data.src_name} (${data.orig_width}×${data.orig_height})`;
+
+        if (data.has_transparency) {
+          previewTransparencyBadge.className = "badge text-bg-success px-2 py-1";
+          previewTransparencyBadge.innerHTML =
+            `<i class="bi bi-check-circle-fill me-1"></i>Đã tách nền (${data.transparent_percent}% trong suốt)`;
+        } else {
+          previewTransparencyBadge.className = "badge text-bg-warning text-dark px-2 py-1";
+          previewTransparencyBadge.innerHTML =
+            `<i class="bi bi-exclamation-circle-fill me-1"></i>Chưa có vùng trong suốt (0%)`;
+        }
+
+        previewMetaText.textContent =
+          `${data.orig_width}×${data.orig_height} → ${data.out_width}×${data.out_height} • ${data.output_format} • ${formatBytes(data.output_size)} • ${data.ms} ms`;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        previewErrorBox.textContent = `Lỗi khi xem trước: ${err.message}`;
+        previewErrorBox.classList.remove("d-none");
+      } finally {
+        previewSpinner.classList.add("d-none");
+      }
+    }
+
+    btnRunPreview.addEventListener("click", () => runPreview(true));
+    previewSampleSelect.addEventListener("change", () => {
+      if (previewVisible || autoPreviewToggle.checked) runPreview(false);
+    });
+
+    function stepSample(delta) {
+      const count = previewSampleSelect.options.length;
+      if (count <= 1) return;
+      const nextIdx = (previewSampleSelect.selectedIndex + delta + count) % count;
+      previewSampleSelect.selectedIndex = nextIdx;
+      runPreview(false);
+    }
+
+    btnPrevSample.addEventListener("click", () => stepSample(-1));
+    btnNextSample.addEventListener("click", () => stepSample(1));
+
+    function openLightbox(srcUrl, titleText) {
+      if (!srcUrl) return;
+      lightboxImg.src = srcUrl;
+      lightboxTitle.textContent = titleText || "Soi chi tiết ảnh";
+      applyBackdrop(currentBackdrop);
+      lightboxModal.show();
+    }
+
+    previewOrigImg.addEventListener("click", () =>
+      openLightbox(previewOrigImg.src, previewOrigImg.dataset.title)
+    );
+    previewResultImg.addEventListener("click", () =>
+      openLightbox(previewResultImg.src, previewResultImg.dataset.title)
+    );
+
+    // ---------------------------------------------------------------------
+    // Post-Batch ZIP Inspection Gallery Modal
+    // ---------------------------------------------------------------------
+    async function loadZipGallery(page = 1) {
+      if (!lastCompletedJob) return;
+      galleryError.classList.add("d-none");
+      galleryGrid.innerHTML =
+        '<div class="col-12 text-center py-5 text-muted"><div class="spinner-border spinner-border-sm me-2"></div>Đang tải ảnh từ file ZIP...</div>';
+
+      try {
+        const res = await fetch(
+          `/api/job/${encodeURIComponent(lastCompletedJob.job_id)}/files?page=${page}&per_page=24`
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          galleryError.textContent = data.error || "Không thể đọc danh sách ảnh trong ZIP.";
+          galleryError.classList.remove("d-none");
+          galleryGrid.innerHTML = "";
+          return;
+        }
+
+        galleryPage = data.page;
+        galleryTotalPages = data.total_pages;
+        gallerySubtitle.textContent = `${data.zip_filename} • Tổng ${data.total} ảnh (nhấn vào ảnh để phóng to soi viền)`;
+        galleryPageInfo.textContent = `Trang ${data.page} / ${data.total_pages} (${data.total} ảnh)`;
+        btnGalleryPrev.disabled = data.page <= 1;
+        btnGalleryNext.disabled = data.page >= data.total_pages;
+
+        galleryGrid.innerHTML = "";
+        if (!data.files.length) {
+          galleryGrid.innerHTML =
+            '<div class="col-12 text-center py-4 text-muted">File ZIP không chứa ảnh nào.</div>';
+          return;
+        }
+
+        data.files.forEach((file) => {
+          const col = document.createElement("div");
+          col.className = "col";
+
+          const card = document.createElement("div");
+          card.className = "card h-100 shadow-sm border";
+
+          const stage = document.createElement("div");
+          stage.className = `gallery-thumb-stage ${currentBackdrop}`;
+          const img = document.createElement("img");
+          img.src = file.url;
+          img.loading = "lazy";
+          img.alt = file.name;
+          stage.appendChild(img);
+          stage.addEventListener("click", () =>
+            openLightbox(file.url, `${file.name} (${formatBytes(file.size)})`)
+          );
+
+          const body = document.createElement("div");
+          body.className = "card-body p-2 bg-white rounded-bottom";
+          const title = document.createElement("div");
+          title.className = "small fw-semibold text-truncate";
+          title.title = file.name;
+          title.textContent = file.name;
+          const meta = document.createElement("div");
+          meta.className = "text-muted";
+          meta.style.fontSize = "0.74rem";
+          meta.textContent = formatBytes(file.size);
+
+          body.appendChild(title);
+          body.appendChild(meta);
+          card.appendChild(stage);
+          card.appendChild(body);
+          col.appendChild(card);
+          galleryGrid.appendChild(col);
+        });
+      } catch (err) {
+        galleryError.textContent = `Lỗi kết nối: ${err.message}`;
+        galleryError.classList.remove("d-none");
+        galleryGrid.innerHTML = "";
+      }
+    }
+
+    btnOpenZipGallery.addEventListener("click", () => {
+      if (!lastCompletedJob) return;
+      zipGalleryModal.show();
+      loadZipGallery(1);
+    });
+    btnGalleryPrev.addEventListener("click", () => {
+      if (galleryPage > 1) loadZipGallery(galleryPage - 1);
+    });
+    btnGalleryNext.addEventListener("click", () => {
+      if (galleryPage < galleryTotalPages) loadZipGallery(galleryPage + 1);
+    });
+
+    {% if enable_server_browse %}
+    // ---------------------------------------------------------------------
+    // Optional Server Folder & Modal (Only rendered if ENABLE_SERVER_BROWSE)
+    // ---------------------------------------------------------------------
+    {
+      const btnBrowseSource = document.getElementById("btnBrowseSource");
+      const btnRescanSource = document.getElementById("btnRescanSource");
+      const folderScanStatus = document.getElementById("folderScanStatus");
+      const folderCountBadge = document.getElementById("folderCountBadge");
+      const folderSizeBadge = document.getElementById("folderSizeBadge");
+      const folderSampleList = document.getElementById("folderSampleList");
+      const folderScanError = document.getElementById("folderScanError");
+      const btnBrowseOutput = document.getElementById("btnBrowseOutput");
+
+      const folderModal = new bootstrap.Modal(document.getElementById("folderModal"));
+      const folderModalTitle = document.getElementById("folderModalTitle");
+      const modalShortcuts = document.getElementById("modalShortcuts");
+      const btnModalUp = document.getElementById("btnModalUp");
+      const modalPathInput = document.getElementById("modalPathInput");
+      const btnModalGo = document.getElementById("btnModalGo");
+      const newFolderBar = document.getElementById("newFolderBar");
+      const newFolderNameInput = document.getElementById("newFolderNameInput");
+      const btnCreateSubfolder = document.getElementById("btnCreateSubfolder");
+      const modalCurrentInfo = document.getElementById("modalCurrentInfo");
+      const modalImageCountBadge = document.getElementById("modalImageCountBadge");
+      const modalError = document.getElementById("modalError");
+      const modalFolderList = document.getElementById("modalFolderList");
+      const modalSelectedPreview = document.getElementById("modalSelectedPreview");
+      const btnConfirmFolder = document.getElementById("btnConfirmFolder");
+
+      let modalTarget = "output";
+      let modalCurrentPath = "";
+      let modalParentPath = null;
+      let modalAtDrivesRoot = false;
+
+      alsoSaveServerToggle.addEventListener("change", () => {
+        serverOutputGroup.classList.toggle("d-none", !alsoSaveServerToggle.checked);
+      });
+
+      async function scanSourceFolder() {
+        const folderPath = sourceDirInput.value.trim();
+        folderScanError.classList.add("d-none");
+        if (!folderPath) {
+          scannedFolderItems = [];
+          folderScanStatus.classList.add("d-none");
+          refreshPreviewSampleOptions();
+          return;
+        }
+        try {
+          const res = await fetch("/api/scan-folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              folder_path: folderPath,
+              include_subfolders: includeSubfolders.checked,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            scannedFolderItems = [];
+            refreshPreviewSampleOptions();
+            folderScanStatus.classList.add("d-none");
+            folderScanError.textContent = data.error || "Không thể quét thư mục.";
+            folderScanError.classList.remove("d-none");
+            return;
+          }
+          scannedFolderItems = data.sample_items || [];
+          refreshPreviewSampleOptions();
+          if (previewVisible && autoPreviewToggle.checked && scannedFolderItems.length > 0) {
+            schedulePreview(150);
+          }
+          folderScanStatus.classList.remove("d-none");
+          folderCountBadge.textContent = `Tìm thấy ${data.total_files} ảnh`;
+          folderSizeBadge.textContent = formatBytes(data.total_size);
+          if (data.total_files === 0) {
+            folderSampleList.textContent = "Không tìm thấy ảnh hợp lệ.";
+          } else {
+            const lines = data.sample_files.map((name, idx) => `${idx + 1}. ${name}`);
+            if (data.total_files > data.sample_files.length) {
+              lines.push(`... và ${data.total_files - data.sample_files.length} ảnh khác`);
+            }
+            folderSampleList.textContent = lines.join("\n");
+          }
+        } catch (err) {
+          folderScanStatus.classList.add("d-none");
+          folderScanError.textContent = `Lỗi kết nối: ${err.message}`;
+          folderScanError.classList.remove("d-none");
+        }
+      }
+
+      async function loadDirectory(pathStr) {
+        modalError.classList.add("d-none");
+        modalFolderList.innerHTML =
+          '<div class="p-3 text-center text-muted small"><div class="spinner-border spinner-border-sm me-2"></div>Đang đọc thư mục...</div>';
+        try {
+          const res = await fetch(`/api/browse?path=${encodeURIComponent(pathStr || "")}`);
+          const data = await res.json();
+          if (!res.ok) {
+            modalError.textContent = data.error || "Không thể mở thư mục.";
+            modalError.classList.remove("d-none");
+            modalFolderList.innerHTML = "";
+            return;
+          }
+          modalAtDrivesRoot = !!data.at_drives_root;
+          modalCurrentPath = data.current_path || "";
+          modalParentPath = data.parent_path;
+          modalPathInput.value = modalAtDrivesRoot ? "" : modalCurrentPath;
+          btnModalUp.disabled = !modalParentPath;
+          btnConfirmFolder.disabled = modalAtDrivesRoot || !modalCurrentPath;
+          newFolderBar.classList.toggle("d-none", modalAtDrivesRoot);
+          modalSelectedPreview.textContent = modalAtDrivesRoot ? "Chọn một ổ đĩa" : modalCurrentPath;
+          modalCurrentInfo.textContent = modalAtDrivesRoot
+            ? "Danh sách ổ đĩa"
+            : `${data.directories.length} thư mục con`;
+
+          if (!modalAtDrivesRoot && typeof data.image_count === "number") {
+            modalImageCountBadge.textContent = `${data.image_count} ảnh`;
+            modalImageCountBadge.classList.remove("d-none");
+          } else {
+            modalImageCountBadge.classList.add("d-none");
+          }
+
+          modalShortcuts.innerHTML = "";
+          (data.shortcuts || []).forEach((sc) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "btn btn-sm btn-outline-secondary";
+            b.textContent = sc.name;
+            b.onclick = () => loadDirectory(sc.path);
+            modalShortcuts.appendChild(b);
+          });
+
+          modalFolderList.innerHTML = "";
+          if (!data.directories.length) {
+            modalFolderList.innerHTML =
+              '<div class="p-3 text-center text-muted small">Không có thư mục con.</div>';
+            return;
+          }
+          data.directories.forEach((dir) => {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className =
+              "list-group-item list-group-item-action folder-item d-flex align-items-center justify-content-between py-2";
+            const left = document.createElement("span");
+            left.className = "text-truncate";
+            const icon = modalAtDrivesRoot ? "bi-hdd-fill text-primary" : "bi-folder-fill text-warning";
+            left.innerHTML = `<i class="bi ${icon} me-2"></i>`;
+            left.appendChild(document.createTextNode(dir.name));
+            const chevron = document.createElement("i");
+            chevron.className = "bi bi-chevron-right text-muted small";
+            item.appendChild(left);
+            item.appendChild(chevron);
+            item.onclick = () => loadDirectory(dir.path);
+            modalFolderList.appendChild(item);
+          });
+        } catch (err) {
+          modalError.textContent = `Lỗi kết nối: ${err.message}`;
+          modalError.classList.remove("d-none");
+          modalFolderList.innerHTML = "";
+        }
+      }
+
+      function openFolderModal(target) {
+        modalTarget = target;
+        folderModalTitle.innerHTML =
+          target === "source"
+            ? '<i class="bi bi-folder-symlink text-primary me-2"></i>Chọn thư mục nguồn trên Server'
+            : '<i class="bi bi-file-earmark-zip text-primary me-2"></i>Chọn thư mục lưu trên Server';
+        const initialPath = target === "source" ? sourceDirInput.value.trim() : outputDirInput.value.trim();
+        folderModal.show();
+        loadDirectory(initialPath || "");
+      }
+
+      btnBrowseSource.addEventListener("click", () => openFolderModal("source"));
+      btnBrowseOutput.addEventListener("click", () => openFolderModal("output"));
+      btnRescanSource.addEventListener("click", scanSourceFolder);
+      includeSubfolders.addEventListener("change", scanSourceFolder);
+      sourceDirInput.addEventListener("change", scanSourceFolder);
+      btnModalUp.addEventListener("click", () => { if (modalParentPath) loadDirectory(modalParentPath); });
+      btnModalGo.addEventListener("click", () => loadDirectory(modalPathInput.value.trim()));
+      btnCreateSubfolder.addEventListener("click", async () => {
+        const name = newFolderNameInput.value.trim();
+        if (!name || !modalCurrentPath) return;
+        const res = await fetch("/api/mkdir", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parent_path: modalCurrentPath, folder_name: name }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          modalError.textContent = data.error || "Không thể tạo thư mục.";
+          modalError.classList.remove("d-none");
+          return;
+        }
+        newFolderNameInput.value = "";
+        loadDirectory(data.path);
+      });
+      btnConfirmFolder.addEventListener("click", () => {
+        if (!modalCurrentPath || modalAtDrivesRoot) return;
+        if (modalTarget === "source") {
+          sourceDirInput.value = modalCurrentPath;
+          folderModal.hide();
+          scanSourceFolder();
+        } else {
+          outputDirInput.value = modalCurrentPath;
+          folderModal.hide();
+        }
+      });
+    }
+    {% endif %}
+
+    // ---------------------------------------------------------------------
+    // Processing, Upload Progress & SSE Streaming
+    // ---------------------------------------------------------------------
+    function setProcessingState(running) {
+      isProcessing = running;
+      btnStart.disabled = running;
+      if (running) {
+        btnStart.innerHTML =
+          '<span class="spinner-border spinner-border-sm me-2"></span>Đang xử lý ảnh...';
+        progressBar.classList.add("progress-bar-animated");
+      } else {
+        btnStart.innerHTML =
+          '<i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP';
+        progressBar.classList.remove("progress-bar-animated");
+      }
+    }
+
+    function resetProgressUI(total = 0) {
+      resultCard.classList.add("d-none");
+      resultClientSaveNote.classList.add("d-none");
+      resultServerPathRow.classList.add("d-none");
+      progressBar.style.width = "0%";
+      progressBar.setAttribute("aria-valuenow", "0");
+      progressBar.classList.remove("bg-success", "bg-danger", "bg-info");
+      progressPercentText.textContent = "0%";
+      statProcessed.textContent = `0 / ${total}`;
+      statSuccess.textContent = "0";
+      statError.textContent = "0";
+    }
+
+    function uploadFormDataWithProgress(url, formData) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url, true);
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && e.total > 0) {
+            const pct = Math.round((e.loaded / e.total) * 100);
+            progressBar.classList.add("bg-info");
+            progressBar.style.width = `${pct}%`;
+            progressPercentText.textContent = `${pct}%`;
+            progressStatusText.textContent =
+              `Đang tải lên máy chủ: ${formatBytes(e.loaded)} / ${formatBytes(e.total)}`;
+          }
+        };
+        xhr.onload = () => {
+          progressBar.classList.remove("bg-info");
+          try {
+            const data = JSON.parse(xhr.responseText);
+            resolve({ ok: xhr.status >= 200 && xhr.status < 300, data });
+          } catch {
+            reject(new Error(`Máy chủ trả về lỗi HTTP ${xhr.status}`));
+          }
+        };
+        xhr.onerror = () => reject(new Error("Mất kết nối mạng khi tải ảnh lên máy chủ."));
+        xhr.send(formData);
+      });
+    }
+
+    function listenJobSSE(jobId, total) {
+      if (activeEventSource) {
+        activeEventSource.close();
+        activeEventSource = null;
+      }
+
+      const es = new EventSource(`/api/progress/${encodeURIComponent(jobId)}`);
+      activeEventSource = es;
+
+      es.addEventListener("progress", (evt) => {
+        const d = JSON.parse(evt.data);
+        progressBar.style.width = `${d.percent}%`;
+        progressBar.setAttribute("aria-valuenow", String(d.percent));
+        progressPercentText.textContent = `${d.percent}%`;
+        progressStatusText.textContent = `Đang xử lý ${d.index}/${d.total} ảnh...`;
+        statProcessed.textContent = `${d.index} / ${d.total}`;
+        statSuccess.textContent = String(d.success_count);
+        statError.textContent = String(d.error_count);
+
+        if (d.status === "ok") {
+          appendLog(`[${d.index}/${d.total}] ✔ ${d.src_name} → ${d.out_name} (${d.ms} ms)`, "log-ok");
+        } else {
+          appendLog(`[${d.index}/${d.total}] ✖ ${d.src_name} — Lỗi: ${d.error}`, "log-err");
+        }
+      });
+
+      es.addEventListener("complete", async (evt) => {
+        const d = JSON.parse(evt.data);
+        es.close();
+        activeEventSource = null;
+        setProcessingState(false);
+
+        progressBar.style.width = "100%";
+        progressBar.setAttribute("aria-valuenow", "100");
+        progressBar.classList.add("bg-success");
+        progressPercentText.textContent = "100%";
+        progressStatusText.textContent = "Hoàn tất!";
+
+        lastCompletedJob = {
+          job_id: d.job_id,
+          zip_filename: d.zip_filename,
+          download_url: d.download_url,
+        };
+
+        resultZipName.textContent = d.zip_filename;
+        resultZipSize.textContent = formatBytes(d.zip_size);
+        if (d.saved_on_server && d.zip_path) {
+          resultZipPath.textContent = d.zip_path;
+          resultServerPathRow.classList.remove("d-none");
+        } else {
+          resultServerPathRow.classList.add("d-none");
+        }
+        resultElapsedText.textContent =
+          `Tổng thời gian: ${formatDuration(d.total_ms)} • Thành công: ${d.success_count}/${d.total} • Lỗi: ${d.error_count}`;
+        btnDownloadZip.href = d.download_url;
+        btnOpenZipGallery.disabled = d.success_count === 0;
+        resultCard.classList.remove("d-none");
+
+        appendLog(
+          `[Hoàn tất] Đã đóng gói ${d.success_count}/${d.total} ảnh thành "${d.zip_filename}" (${formatBytes(d.zip_size)}) trong ${formatDuration(d.total_ms)}.`,
+          "log-info"
+        );
+
+        // Auto-save to user's selected folder on PC, or auto-download via browser
+        if (d.success_count > 0 && autoDownloadZip.checked) {
+          if (clientSaveDirHandle) {
+            try {
+              appendLog(
+                `[Lưu máy bạn] Đang ghi "${d.zip_filename}" vào thư mục "${clientSaveDirHandle.name}"...`,
+                "log-info"
+              );
+              await saveZipToDirectoryHandle(d.download_url, d.zip_filename, clientSaveDirHandle);
+              resultClientSaveNote.textContent =
+                `✔ Đã tự động lưu thẳng vào thư mục "${clientSaveDirHandle.name}" trên máy tính của bạn!`;
+              resultClientSaveNote.classList.remove("d-none");
+              appendLog(
+                `[Lưu máy bạn] ✔ Đã lưu thành công vào "${clientSaveDirHandle.name}/${d.zip_filename}".`,
+                "log-ok"
+              );
+            } catch (err) {
+              appendLog(
+                `[Cảnh báo] Không thể ghi thẳng vào thư mục (${err.message}), chuyển sang tải về trình duyệt...`,
+                "log-warn"
+              );
+              triggerBrowserDownload(d.download_url, d.zip_filename);
+            }
+          } else {
+            triggerBrowserDownload(d.download_url, d.zip_filename);
+            resultClientSaveNote.textContent =
+              `✔ Trình duyệt đang tự động tải "${d.zip_filename}" về máy của bạn.`;
+            resultClientSaveNote.classList.remove("d-none");
+          }
+        }
+      });
+
+      es.addEventListener("fatal_error", (evt) => {
+        const d = JSON.parse(evt.data);
+        es.close();
+        activeEventSource = null;
+        setProcessingState(false);
+
+        progressBar.classList.add("bg-danger");
+        progressStatusText.textContent = "Xử lý thất bại!";
+        appendLog(`[Lỗi nghiêm trọng] ${d.error}`, "log-err");
+        showStartError(d.error);
+      });
+
+      es.onerror = () => {
+        if (es.readyState === EventSource.CLOSED && isProcessing) {
+          setProcessingState(false);
+          appendLog("[Cảnh báo] Mất kết nối SSE với máy chủ.", "log-warn");
+        }
+      };
+    }
+
+    btnClearLog.addEventListener("click", () => {
+      consoleLog.innerHTML = "";
+      appendLog("[Hệ thống] Đã xóa log.", "log-info");
+    });
+
+    btnStart.addEventListener("click", async () => {
+      if (isProcessing) return;
+      showStartError("");
+
+      const zipName = zipNameInput.value.trim();
+      const serverOutputDir =
+        ENABLE_SERVER_BROWSE && alsoSaveServerToggle && alsoSaveServerToggle.checked && outputDirInput
+          ? outputDirInput.value.trim()
+          : "";
+
+      const commonOptions = {
+        ...buildCurrentOptionsObject(),
+        output_dir: serverOutputDir,
+        zip_name: zipName,
+      };
+
+      if (activeSourceMode === "server_folder" && ENABLE_SERVER_BROWSE) {
+        const sourceDir = sourceDirInput ? sourceDirInput.value.trim() : "";
+        if (!sourceDir) {
+          showStartError("Vui lòng chọn thư mục nguồn trên máy chủ.");
+          return;
+        }
+        setProcessingState(true);
+        resetProgressUI(0);
+        consoleLog.innerHTML = "";
+        progressStatusText.textContent = "Đang quét thư mục Server...";
+        appendLog(`[Server] Đang quét ảnh trong: ${sourceDir}`, "log-info");
+
+        try {
+          const res = await fetch("/api/process/folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...commonOptions,
+              source_dir: sourceDir,
+              include_subfolders: includeSubfolders ? includeSubfolders.checked : false,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setProcessingState(false);
+            showStartError(data.error || "Không thể bắt đầu xử lý thư mục.");
+            appendLog(`[Lỗi] ${data.error || "Quét thư mục thất bại"}`, "log-err");
+            return;
+          }
+          statProcessed.textContent = `0 / ${data.total}`;
+          appendLog(`[Bắt đầu] Tìm thấy ${data.total} ảnh → Đang xử lý đa luồng...`, "log-info");
+          listenJobSSE(data.job_id, data.total);
+        } catch (err) {
+          setProcessingState(false);
+          showStartError(`Lỗi kết nối: ${err.message}`);
+          appendLog(`[Lỗi] ${err.message}`, "log-err");
+        }
+        return;
+      }
+
+      // Client-side upload (Tab 1: selected images OR Tab 2: selected local folder)
+      const filesToSend = getActiveClientFiles();
+      if (filesToSend.length === 0) {
+        showStartError(
+          activeSourceMode === "client_folder"
+            ? "Vui lòng chọn một thư mục có ảnh trên máy tính của bạn."
+            : "Vui lòng chọn hoặc kéo thả ít nhất 1 ảnh ở mục 1."
+        );
+        return;
+      }
+
+      setProcessingState(true);
+      resetProgressUI(filesToSend.length);
+      consoleLog.innerHTML = "";
+      progressStatusText.textContent = `Đang tải lên ${filesToSend.length} ảnh...`;
+      appendLog(
+        `[Upload] Đang gửi ${filesToSend.length} ảnh từ máy bạn lên máy chủ...`,
+        "log-info"
+      );
+
+      try {
+        const formData = new FormData();
+        Object.entries(commonOptions).forEach(([k, v]) => formData.append(k, String(v)));
+        filesToSend.forEach((f) => formData.append("files", f, f.name));
+
+        const { ok, data } = await uploadFormDataWithProgress("/api/process/upload", formData);
+        if (!ok) {
+          setProcessingState(false);
+          showStartError(data.error || "Không thể bắt đầu xử lý.");
+          appendLog(`[Lỗi] ${data.error || "Upload thất bại"}`, "log-err");
+          return;
+        }
+
+        progressBar.style.width = "0%";
+        progressPercentText.textContent = "0%";
+        appendLog(
+          `[Bắt đầu] Máy chủ đã nhận ${data.total} ảnh → Bắt đầu xử lý song song...`,
+          "log-info"
+        );
+        listenJobSSE(data.job_id, data.total);
+      } catch (err) {
+        setProcessingState(false);
+        showStartError(`Lỗi kết nối khi tải lên: ${err.message}`);
+        appendLog(`[Lỗi] ${err.message}`, "log-err");
+      }
+    });
+
+    refreshPreviewSampleOptions();
+    }) ();
+  </script>
+</body>
+
+</html>

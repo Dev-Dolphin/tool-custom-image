@@ -1,0 +1,24 @@
+services:
+  batch-image-studio:
+    build: .
+    container_name: batch-image-studio
+    restart: unless-stopped
+    ports:
+      - "8686:8686"
+    environment:
+      # Chuẩn bảo mật cho Docker công ty: tắt duyệt ổ đĩa máy chủ,
+      # mọi thao tác chọn ảnh/thư mục & lưu ZIP đều trên máy của người dùng web.
+      - ENABLE_SERVER_BROWSE=false
+      - OUTPUT_DIR=/tmp/imgbatch_outputs
+      # Tự động xóa file ZIP tạm trên container sau 1 giờ (3600 giây) để tránh đầy ổ cứng.
+      - ZIP_TTL_SECONDS=3600
+      # Để trống hoặc chỉnh số luồng CPU xử lý ảnh song song (mặc định min(cpu_count, 8)):
+      # - MAX_WORKERS=8
+
+    # Nếu sau này công ty muốn gắn thêm thư mục NAS dùng chung:
+    #   1. Đổi ENABLE_SERVER_BROWSE=true
+    #   2. Thêm biến: SERVER_BROWSE_ROOT=/shared
+    #   3. Bỏ comment mục volumes bên dưới:
+    # volumes:
+    #   - /path/to/company/shared:/shared
+
