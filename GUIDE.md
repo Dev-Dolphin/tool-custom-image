@@ -31,8 +31,8 @@
 
 ### Khởi chạy
 ```bash
-git clone <link-repo-github-cua-ban>
-cd tool-image
+git clone https://github.com/Dev-Dolphin/tool-custom-image.git
+cd tool-custom-image
 docker compose up -d --build
 ```
 
@@ -123,3 +123,4 @@ Sau khi chạy, terminal sẽ tự động in ra cả đường dẫn **Localhos
 ## 6. Lưu ý về nút "Chọn thư mục lưu trên máy tính"
 - Trình duyệt Chrome / Edge hỗ trợ lưu thẳng file ZIP vào thư mục người dùng chọn (`File System Access API`) khi truy cập qua **`http://127.0.0.1:8686`** hoặc qua **`HTTPS`** (ví dụ gắn Nginx/Caddy reverse proxy có SSL trên server công ty).
 - Khi truy cập qua **`http://<IP-LAN>:8686`** (HTTP thường) hoặc trên điện thoại/Firefox/Safari, trình duyệt sẽ tự động tải file ZIP trực tiếp về thư mục **Downloads** của người dùng.
+
