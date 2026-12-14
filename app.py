@@ -22,7 +22,15 @@ from urllib.parse import quote
 
 import numpy as np
 from flask import Flask, Request, Response, jsonify, render_template, request, send_file
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageFilter, ImageOps
+
+from ai_bg_provider import (
+    AIBackgroundNotReadyError,
+    ensure_ai_session_ready,
+    get_ai_bg_status,
+    predict_ai_alpha,
+    validate_ai_model,
+)
 
 # ---------------------------------------------------------------------------
 # App & Request Configuration
@@ -48,6 +56,19 @@ try:
 except ValueError:
     _env_workers = 0
 MAX_WORKERS = _env_workers if _env_workers > 0 else min(os.cpu_count() or 4, 8)
+
+try:
+    _env_ai_workers = int(os.environ.get("AI_MAX_WORKERS", "0"))
+except ValueError:
+    _env_ai_workers = 0
+AI_MAX_WORKERS = _env_ai_workers if _env_ai_workers > 0 else min(MAX_WORKERS, 2)
+
+try:
+    _env_max_jobs = int(os.environ.get("MAX_CONCURRENT_JOBS", "3"))
+except ValueError:
+    _env_max_jobs = 3
+MAX_CONCURRENT_JOBS = max(1, _env_max_jobs)
+JOB_EXECUTION_SEMAPHORE = threading.Semaphore(MAX_CONCURRENT_JOBS)
 
 try:
     ZIP_TTL_SECONDS = max(0, int(os.environ.get("ZIP_TTL_SECONDS", "3600")))
@@ -257,6 +278,8 @@ def scan_image_files(folder_path: str, include_subfolders: bool = False) -> List
                 ext = os.path.splitext(fname)[1].lower()
                 if ext in SUPPORTED_EXTENSIONS:
                     full_path = os.path.join(dirpath, fname)
+                    if not is_path_within_browse_root(full_path):
+                        continue
                     try:
                         size = os.path.getsize(full_path)
                     except OSError:
@@ -272,6 +295,8 @@ def scan_image_files(folder_path: str, include_subfolders: bool = False) -> List
             if entry.is_file():
                 ext = os.path.splitext(entry.name)[1].lower()
                 if ext in SUPPORTED_EXTENSIONS:
+                    if not is_path_within_browse_root(entry.path):
+                        continue
                     try:
                         size = entry.stat().st_size
                     except OSError:
@@ -448,107 +473,375 @@ def compute_target_size(
     return (target_w or orig_w), (target_h or orig_h)
 
 
+def _box_mean(x: np.ndarray, r: int) -> np.ndarray:
+    """O(N) 2D box filter using float64 prefix sums (zero drift even on 8K images)."""
+    if r <= 0:
+        return x.astype(np.float32, copy=True)
+    padded = np.pad(x.astype(np.float64, copy=False), ((r, r), (r, r)), mode="edge")
+    win = 2 * r + 1
+    cs_y = np.zeros((padded.shape[0] + 1, padded.shape[1]), dtype=np.float64)
+    np.cumsum(padded, axis=0, out=cs_y[1:, :])
+    sum_y = cs_y[win:, :] - cs_y[:-win, :]
+
+    cs_x = np.zeros((sum_y.shape[0], sum_y.shape[1] + 1), dtype=np.float64)
+    np.cumsum(sum_y, axis=1, out=cs_x[:, 1:])
+    sum_xy = cs_x[:, win:] - cs_x[:, :-win]
+    return (sum_xy / float(win * win)).astype(np.float32)
+
+
+def _box_sum_int(mask: np.ndarray, r: int, pad_val: int = 0) -> np.ndarray:
+    """Exact O(N) integer box sum for fast binary morphology (dilate / erode)."""
+    if r <= 0:
+        return mask.astype(np.int32, copy=True)
+    padded = np.pad(
+        mask.astype(np.int32, copy=False),
+        ((r, r), (r, r)),
+        mode="constant",
+        constant_values=pad_val,
+    )
+    win = 2 * r + 1
+    cs_y = np.zeros((padded.shape[0] + 1, padded.shape[1]), dtype=np.int32)
+    np.cumsum(padded, axis=0, out=cs_y[1:, :])
+    sum_y = cs_y[win:, :] - cs_y[:-win, :]
+
+    cs_x = np.zeros((sum_y.shape[0], sum_y.shape[1] + 1), dtype=np.int32)
+    np.cumsum(sum_y, axis=1, out=cs_x[:, 1:])
+    return cs_x[:, win:] - cs_x[:, :-win]
+
+
+def _binary_dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    if r <= 0:
+        return mask.astype(bool, copy=True)
+    return _box_sum_int(mask, r, pad_val=0) > 0
+
+
+def _resize_float2d(arr: np.ndarray, size_wh: Tuple[int, int]) -> np.ndarray:
+    img_f = Image.fromarray(arr.astype(np.float32, copy=False), mode="F")
+    resized = img_f.resize(size_wh, Image.Resampling.BILINEAR)
+    return np.asarray(resized, dtype=np.float32)
+
+
+def _guided_filter_rgb(
+    rgb_norm: np.ndarray,
+    src: np.ndarray,
+    radius: int,
+    eps: float = 2e-4,
+) -> np.ndarray:
+    """
+    Fast Color Guided Filter (He et al., TPAMI 2013 / Fast Guided Filter 2015) in pure NumPy.
+    Aligns soft alpha transitions tightly to true RGB object contours (sub-pixel anti-aliasing).
+    """
+    h, w = src.shape
+    r = max(1, int(radius))
+    if h < 3 or w < 3:
+        return src.astype(np.float32, copy=True)
+
+    # Use 2x subsampling for very large images (exact full-res guide is still applied at the end)
+    use_fast = max(h, w) > 1800 and r >= 3
+    if use_fast:
+        sw, sh = max(2, w // 2), max(2, h // 2)
+        Ir = _resize_float2d(rgb_norm[:, :, 0], (sw, sh))
+        Ig = _resize_float2d(rgb_norm[:, :, 1], (sw, sh))
+        Ib = _resize_float2d(rgb_norm[:, :, 2], (sw, sh))
+        p = _resize_float2d(src, (sw, sh))
+        r_eff = max(1, r // 2)
+    else:
+        Ir = rgb_norm[:, :, 0]
+        Ig = rgb_norm[:, :, 1]
+        Ib = rgb_norm[:, :, 2]
+        p = src
+        r_eff = r
+
+    mean_Ir = _box_mean(Ir, r_eff)
+    mean_Ig = _box_mean(Ig, r_eff)
+    mean_Ib = _box_mean(Ib, r_eff)
+    mean_p = _box_mean(p, r_eff)
+
+    mean_Ip_r = _box_mean(Ir * p, r_eff)
+    mean_Ip_g = _box_mean(Ig * p, r_eff)
+    mean_Ip_b = _box_mean(Ib * p, r_eff)
+
+    cov_Ip_r = mean_Ip_r - mean_Ir * mean_p
+    cov_Ip_g = mean_Ip_g - mean_Ig * mean_p
+    cov_Ip_b = mean_Ip_b - mean_Ib * mean_p
+
+    # Symmetric 3x3 local covariance + eps * I
+    v_rr = _box_mean(Ir * Ir, r_eff) - mean_Ir * mean_Ir + eps
+    v_rg = _box_mean(Ir * Ig, r_eff) - mean_Ir * mean_Ig
+    v_rb = _box_mean(Ir * Ib, r_eff) - mean_Ir * mean_Ib
+    v_gg = _box_mean(Ig * Ig, r_eff) - mean_Ig * mean_Ig + eps
+    v_gb = _box_mean(Ig * Ib, r_eff) - mean_Ig * mean_Ib
+    v_bb = _box_mean(Ib * Ib, r_eff) - mean_Ib * mean_Ib + eps
+
+    # Closed-form inverse of 3x3 symmetric positive-definite matrix
+    c00 = v_gg * v_bb - v_gb * v_gb
+    c01 = v_gb * v_rb - v_rg * v_bb
+    c02 = v_rg * v_gb - v_gg * v_rb
+    c11 = v_rr * v_bb - v_rb * v_rb
+    c12 = v_rg * v_rb - v_rr * v_gb
+    c22 = v_rr * v_gg - v_rg * v_rg
+
+    det = v_rr * c00 + v_rg * c01 + v_rb * c02
+    inv_det = 1.0 / np.maximum(det, 1e-12)
+
+    a_r = (c00 * cov_Ip_r + c01 * cov_Ip_g + c02 * cov_Ip_b) * inv_det
+    a_g = (c01 * cov_Ip_r + c11 * cov_Ip_g + c12 * cov_Ip_b) * inv_det
+    a_b = (c02 * cov_Ip_r + c12 * cov_Ip_g + c22 * cov_Ip_b) * inv_det
+    b = mean_p - (a_r * mean_Ir + a_g * mean_Ig + a_b * mean_Ib)
+
+    mean_ar = _box_mean(a_r, r_eff)
+    mean_ag = _box_mean(a_g, r_eff)
+    mean_ab = _box_mean(a_b, r_eff)
+    mean_b = _box_mean(b, r_eff)
+
+    if use_fast:
+        mean_ar = _resize_float2d(mean_ar, (w, h))
+        mean_ag = _resize_float2d(mean_ag, (w, h))
+        mean_ab = _resize_float2d(mean_ab, (w, h))
+        mean_b = _resize_float2d(mean_b, (w, h))
+
+    return (
+        mean_ar * rgb_norm[:, :, 0]
+        + mean_ag * rgb_norm[:, :, 1]
+        + mean_ab * rgb_norm[:, :, 2]
+        + mean_b
+    )
+
+
+def _estimate_border_bg_color(rgb_f: np.ndarray, orig_alpha: np.ndarray) -> np.ndarray:
+    """
+    Estimate the actual studio/backdrop white/light color from the outer 4px border.
+    Robust to objects touching part of the border (uses median of bright neutral border pixels).
+    """
+    h, w = rgb_f.shape[:2]
+    bw = min(4, h, w)
+    if bw <= 0:
+        return np.array([255.0, 255.0, 255.0], dtype=np.float32)
+
+    border_mask = np.zeros((h, w), dtype=bool)
+    border_mask[:bw, :] = True
+    border_mask[-bw:, :] = True
+    border_mask[:, :bw] = True
+    border_mask[:, -bw:] = True
+
+    b_rgb = rgb_f[border_mask]
+    b_alpha = orig_alpha[border_mask]
+    c_min = b_rgb.min(axis=1)
+    c_max = b_rgb.max(axis=1)
+    qualifying = (b_alpha >= 200) & (c_min >= 165.0) & ((c_max - c_min) <= 45.0)
+
+    if int(np.count_nonzero(qualifying)) >= max(8, int(b_rgb.shape[0] * 0.08)):
+        med = np.median(b_rgb[qualifying], axis=0)
+        return np.clip(med, 165.0, 255.0).astype(np.float32)
+
+    return np.array([255.0, 255.0, 255.0], dtype=np.float32)
+
+
+def _refine_alpha_and_decontaminate(
+    rgb_f: np.ndarray,
+    orig_alpha: np.ndarray,
+    base_alpha_01: np.ndarray,
+    bg_color: np.ndarray,
+    bg_dist: Optional[np.ndarray],
+    tol_f: float,
+    smooth_edges: bool,
+    smooth_radius: float,
+    is_ai_alpha: bool = False,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Studio-grade edge refinement & foreground color decontamination (shared by Offline & AI modes):
+    1. Color Guided Filter aligns alpha to sub-pixel object contours inside the boundary band.
+    2. Definite-foreground color bleeding replaces white/gray contaminated edge RGB cleanly,
+       eliminating both white halos on dark backgrounds and dark halos during resize/sharpen.
+    Note: Keeps clean foreground color in the 2px outer margin until final encoding so
+    subsequent Resize and UnsharpMask never bleed black (0,0,0) into the object border.
+    """
+    orig_alpha_01 = orig_alpha.astype(np.float32) / 255.0
+
+    if not smooth_edges or smooth_radius <= 0.0:
+        final_alpha = np.clip(base_alpha_01 * orig_alpha_01, 0.0, 1.0)
+        return rgb_f.copy(), final_alpha
+
+    gf_radius = max(2, int(round(smooth_radius * 2.5)))
+    band_r = max(2, int(round(smooth_radius * 2.0)))
+
+    if is_ai_alpha:
+        soft_edge = (base_alpha_01 > 0.02) & (base_alpha_01 < 0.98)
+        unknown_band = _binary_dilate(soft_edge, max(2, band_r // 2))
+    else:
+        fg_bin = base_alpha_01 >= 0.5
+        bg_bin = ~fg_bin
+        unknown_band = _binary_dilate(fg_bin, band_r) & _binary_dilate(bg_bin, band_r)
+
+    if not np.any(unknown_band):
+        final_alpha = np.clip(base_alpha_01 * orig_alpha_01, 0.0, 1.0)
+        return rgb_f.copy(), final_alpha
+
+    # 1. Color Guided Filter for sub-pixel edge-preserving alpha matting
+    rgb_norm = rgb_f / 255.0
+    guided = _guided_filter_rgb(rgb_norm, base_alpha_01, radius=gf_radius, eps=2e-4)
+    refined = np.where(unknown_band, np.clip(guided, 0.0, 1.0), base_alpha_01)
+
+    # For offline white-bg cutout, suppress residual milky fringe pixels very close to backdrop color
+    if (not is_ai_alpha) and (bg_dist is not None) and tol_f > 0.0:
+        fringe_cutoff = max(1.0, tol_f * 0.65)
+        milky = unknown_band & (bg_dist < fringe_cutoff) & (refined < 0.55)
+        if np.any(milky):
+            attenuate = np.clip(bg_dist[milky] / fringe_cutoff, 0.0, 1.0)
+            refined[milky] = refined[milky] * attenuate
+
+    # Gentle micro-feather inside the transition band for buttery anti-aliasing on hard edges
+    micro_r = min(0.65, smooth_radius * 0.35)
+    if micro_r >= 0.2:
+        ref_u8 = np.clip(np.rint(refined * 255.0), 0, 255).astype(np.uint8)
+        blurred = np.asarray(
+            Image.fromarray(ref_u8).filter(ImageFilter.GaussianBlur(radius=micro_r)),
+            dtype=np.float32,
+        ) / 255.0
+        refined = np.where(unknown_band, refined * 0.65 + blurred * 0.35, refined)
+
+    # Snap negligible dust so background stays strictly transparent & interior stays strictly solid
+    refined = np.where(refined < 0.035, 0.0, refined)
+    refined = np.where(refined > 0.965, 1.0, refined)
+    final_alpha = np.clip(refined * orig_alpha_01, 0.0, 1.0)
+
+    # 2. Foreground Color Decontamination (propagate definite-foreground RGB outward into edges)
+    clean_rgb = rgb_f.copy()
+    solid_fg = (final_alpha >= 0.92) & (orig_alpha_01 >= 0.92)
+    fg_weight = solid_fg.astype(np.float32)
+    fg_rgb = rgb_f * fg_weight[:, :, None]
+
+    prop_iters = max(3, band_r + 2)
+    for _ in range(prop_iters):
+        w_sum = _box_mean(fg_weight, 1)
+        need = (fg_weight < 0.5) & (w_sum > 1e-5)
+        if not np.any(need):
+            break
+        inv_w = 1.0 / np.maximum(w_sum, 1e-5)
+        for c in range(3):
+            c_sum = _box_mean(fg_rgb[:, :, c], 1)
+            fg_rgb[:, :, c] = np.where(need, c_sum * inv_w, fg_rgb[:, :, c])
+        fg_weight = np.where(need, 1.0, fg_weight)
+
+    # Apply clean foreground RGB to edge band + 2px outer safety margin (for Resize & UnsharpMask)
+    outer_margin = _binary_dilate(final_alpha > 0.01, 2) & (final_alpha < 0.96)
+    decontam_zone = (unknown_band | outer_margin) & (final_alpha < 0.96)
+
+    has_bleed = decontam_zone & (fg_weight >= 0.5)
+    if np.any(has_bleed):
+        blend_t = np.clip((0.96 - final_alpha[has_bleed]) / 0.66, 0.0, 1.0)[:, None]
+        clean_rgb[has_bleed] = (
+            rgb_f[has_bleed] * (1.0 - blend_t) + fg_rgb[has_bleed] * blend_t
+        )
+
+    # Fallback unblending for ultra-thin 1px strokes with no solid foreground neighbor
+    no_bleed = unknown_band & (final_alpha > 0.01) & (final_alpha < 0.92) & (fg_weight < 0.5)
+    if np.any(no_bleed):
+        a_safe = np.maximum(final_alpha[no_bleed], 0.35)[:, None]
+        unblended = np.clip(
+            (rgb_f[no_bleed] - (1.0 - a_safe) * bg_color[None, :]) / a_safe,
+            0.0,
+            255.0,
+        )
+        clean_rgb[no_bleed] = rgb_f[no_bleed] * 0.30 + unblended * 0.70
+
+    return np.clip(clean_rgb, 0.0, 255.0), final_alpha
+
+
 def remove_white_background(
     img: Image.Image,
     mode: str = "global",
     tolerance: int = 25,
     smooth_edges: bool = True,
     smooth_radius: float = 1.0,
+    ai_model: Optional[str] = None,
+    zero_transparent_rgb: bool = True,
 ) -> Image.Image:
     """
-    Remove white background to transparent without AI.
-    - mode == 'global': Fast NumPy vectorized filtering of all near-white pixels.
-    - mode == 'edge': ImageDraw.floodfill from corners and outer edges to keep inner white details.
-    - smooth_edges: Anti-aliasing alpha feathering + white fringe decontamination along edges.
+    Remove background to transparent with Guided Matting + Foreground Color Decontamination:
+    - mode == 'ai': Offline ONNX AI via rembg (ai_bg_provider.py) + shared edge refinement.
+    - mode == 'global': Fast full-image white removal (keeps inner holes transparent for logos/text).
     """
     rgba = img.convert("RGBA")
     arr = np.array(rgba, dtype=np.uint8)
     h, w = arr.shape[:2]
+    if h == 0 or w == 0:
+        return rgba
 
-    tol = max(0, min(100, tolerance))
-    cutoff = 255 - tol
-    rgb = arr[:, :, :3]
-    c_min = rgb.min(axis=2)
-    c_max = rgb.max(axis=2)
-    # Protect bright pastel foreground colors (e.g. cream, light pink/yellow) via neutral chroma check
-    max_chroma = max(18, int(round(tol * 0.65)))
-    near_white = (c_min >= cutoff) & ((c_max - c_min) <= max_chroma)
+    rgb_f = arr[:, :, :3].astype(np.float32)
+    orig_alpha = arr[:, :, 3]
+    bg_color = _estimate_border_bg_color(rgb_f, orig_alpha)
 
-    if mode == "edge":
-        # Candidate mask: 255 for near-white or already transparent, 0 for foreground
-        candidate = near_white | (arr[:, :, 3] == 0)
-        mask_arr = np.where(candidate, 255, 0).astype(np.uint8)
-        mask_img = Image.fromarray(mask_arr).copy()
-        px = mask_img.load()
-
-        # Seed corners first, then scan all four outer edges
-        if w > 0 and h > 0:
-            corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
-            for x, y in corners:
-                if px[x, y] == 255:
-                    ImageDraw.floodfill(mask_img, (x, y), 128, thresh=0)
-
-            for x in range(w):
-                if px[x, 0] == 255:
-                    ImageDraw.floodfill(mask_img, (x, 0), 128, thresh=0)
-                if px[x, h - 1] == 255:
-                    ImageDraw.floodfill(mask_img, (x, h - 1), 128, thresh=0)
-
-            for y in range(1, h - 1):
-                if px[0, y] == 255:
-                    ImageDraw.floodfill(mask_img, (0, y), 128, thresh=0)
-                if px[w - 1, y] == 255:
-                    ImageDraw.floodfill(mask_img, (w - 1, y), 128, thresh=0)
-
-        bg_mask = np.asarray(mask_img) == 128
+    if mode == "ai":
+        ai_alpha_01 = predict_ai_alpha(rgba, model_name=ai_model)
+        clean_rgb, final_alpha = _refine_alpha_and_decontaminate(
+            rgb_f=rgb_f,
+            orig_alpha=orig_alpha,
+            base_alpha_01=ai_alpha_01,
+            bg_color=bg_color,
+            bg_dist=None,
+            tol_f=0.0,
+            smooth_edges=smooth_edges,
+            smooth_radius=smooth_radius,
+            is_ai_alpha=True,
+        )
     else:
-        bg_mask = near_white
+        tol = max(0, min(100, int(tolerance)))
+        tol_f = float(tol)
 
-    alpha = arr[:, :, 3].copy()
-    alpha[bg_mask] = 0
+        # Asymmetric perceptual distance to estimated backdrop color
+        eff_diff = np.maximum(0.0, bg_color[None, None, :] - rgb_f) + 0.4 * np.maximum(
+            0.0, rgb_f - bg_color[None, None, :]
+        )
+        bg_dist = np.sqrt(
+            0.299 * eff_diff[:, :, 0] ** 2
+            + 0.587 * eff_diff[:, :, 1] ** 2
+            + 0.114 * eff_diff[:, :, 2] ** 2
+        ).astype(np.float32)
 
-    if smooth_edges and smooth_radius > 0:
-        alpha_img = Image.fromarray(alpha)
-        blurred_img = alpha_img.filter(ImageFilter.GaussianBlur(radius=smooth_radius))
-        blurred = np.asarray(blurred_img, dtype=np.float32)
+        c_min = rgb_f.min(axis=2)
+        c_max = rgb_f.max(axis=2)
+        bg_chroma = float(bg_color.max() - bg_color.min())
+        chroma_excess = np.maximum(0.0, (c_max - c_min) - bg_chroma)
 
-        alpha_f = alpha.astype(np.float32)
-        # Keep removed background strictly 0 and deep foreground untouched; smooth only the edge band
-        new_alpha_f = np.minimum(alpha_f, blurred)
+        if tol == 0:
+            near_bg = c_min >= 254.5
+        else:
+            max_chroma = max(14.0, tol_f * 0.58)
+            near_bg = (bg_dist <= tol_f) & (chroma_excess <= max_chroma)
 
-        # Gentle white-halo decontamination on semi-transparent edge pixels
-        edge_band = (new_alpha_f > 0) & (new_alpha_f < 245)
-        if np.any(edge_band):
-            a_norm = np.clip(new_alpha_f[edge_band] / 255.0, 0.30, 1.0)[:, None]
-            rgb_edge = arr[:, :, :3][edge_band].astype(np.float32)
-            # Recover foreground color un-blended from white (255), blended at 75% strength
-            dehalo_rgb = np.clip((rgb_edge - (1.0 - a_norm) * 255.0) / a_norm, 0.0, 255.0)
-            arr[:, :, :3][edge_band] = np.clip(
-                rgb_edge * 0.25 + dehalo_rgb * 0.75, 0.0, 255.0
-            ).astype(np.uint8)
+        base_alpha_01 = np.where(near_bg, 0.0, 1.0).astype(np.float32)
 
-        alpha = np.clip(np.rint(new_alpha_f), 0, 255).astype(np.uint8)
+        clean_rgb, final_alpha = _refine_alpha_and_decontaminate(
+            rgb_f=rgb_f,
+            orig_alpha=orig_alpha,
+            base_alpha_01=base_alpha_01,
+            bg_color=bg_color,
+            bg_dist=bg_dist,
+            tol_f=tol_f,
+            smooth_edges=smooth_edges,
+            smooth_radius=smooth_radius,
+            is_ai_alpha=False,
+        )
 
-    arr[:, :, 3] = alpha
-    # Zero RGB on fully transparent pixels for better PNG/WEBP compression
-    arr[alpha == 0, :3] = 0
+    out_arr = np.empty((h, w, 4), dtype=np.uint8)
+    out_arr[:, :, :3] = np.clip(np.rint(clean_rgb), 0, 255).astype(np.uint8)
+    out_alpha_u8 = np.clip(np.rint(final_alpha * 255.0), 0, 255).astype(np.uint8)
+    out_arr[:, :, 3] = out_alpha_u8
+
+    if zero_transparent_rgb:
+        out_arr[out_alpha_u8 == 0, :3] = 0
+
+    return Image.fromarray(out_arr)
+
+
+def _zero_transparent_rgb(img: Image.Image) -> Image.Image:
+    """Zero RGB on fully transparent pixels right before encoding for optimal PNG compression."""
+    if img.mode != "RGBA":
+        return img
+    arr = np.array(img, dtype=np.uint8)
+    arr[arr[:, :, 3] == 0, :3] = 0
     return Image.fromarray(arr)
-
-
-def flatten_to_white_rgb(img: Image.Image) -> Image.Image:
-    """Flatten any image with transparency onto a white RGB background (for JPEG output)."""
-    has_alpha = (
-        img.mode in ("RGBA", "LA", "PA")
-        or (img.mode == "P" and "transparency" in img.info)
-    )
-    if has_alpha:
-        rgba = img.convert("RGBA")
-        background = Image.new("RGB", rgba.size, (255, 255, 255))
-        background.paste(rgba, mask=rgba.getchannel("A"))
-        return background
-    if img.mode != "RGB":
-        return img.convert("RGB")
-    return img
 
 
 SHARPEN_PRESETS: Dict[str, Tuple[float, int, int]] = {
@@ -650,11 +943,10 @@ def process_pil_image(
     icc_profile: Any = None,
     dpi: Any = None,
 ) -> Tuple[Image.Image, bytes]:
-    """Run resize, background removal, quality enhancement, and high-fidelity encoding."""
+    """Run background removal, supersampled LANCZOS resize, quality enhancement, and lossless PNG encoding."""
     icc_bytes = _valid_icc(icc_profile if icc_profile is not None else img.info.get("icc_profile"))
     dpi_tuple = _valid_dpi(dpi if dpi is not None else img.info.get("dpi"))
 
-    # 2. Resize with LANCZOS if width/height provided
     orig_w, orig_h = img.size
     new_w, new_h = compute_target_size(
         orig_w,
@@ -663,75 +955,63 @@ def process_pil_image(
         options["height"],
         options["keep_aspect"],
     )
-    if (new_w, new_h) != (orig_w, orig_h):
-        # Convert paletted images before LANCZOS for clean antialiasing
+    need_resize = (new_w, new_h) != (orig_w, orig_h)
+    do_remove_bg = bool(options["remove_bg"])
+
+    # 2. Remove background BEFORE final downscale so LANCZOS produces crisp supersampled edges
+    if do_remove_bg:
+        if need_resize and max(orig_w, orig_h) > 2400 and max(orig_w, orig_h) > max(new_w, new_h) * 2:
+            ss_w = min(orig_w, max(new_w * 2, 1))
+            ss_h = min(orig_h, max(new_h * 2, 1))
+            if img.mode == "P":
+                img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+            img = img.resize((ss_w, ss_h), Image.Resampling.LANCZOS)
+
+        img = remove_white_background(
+            img,
+            mode=options["bg_mode"],
+            tolerance=options["tolerance"],
+            smooth_edges=options["smooth_edges"],
+            smooth_radius=options["smooth_radius"],
+            ai_model=options.get("ai_model"),
+            # Keep bled foreground RGB in the 2px margin through Resize & UnsharpMask
+            zero_transparent_rgb=False,
+        )
+
+    # 3. Resize with LANCZOS if width/height provided
+    if img.size != (new_w, new_h):
         if img.mode == "P":
             img = img.convert("RGBA" if "transparency" in img.info else "RGB")
         img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
 
-    # 3. Output format & white background removal
-    fmt = options["output_format"]
-    if fmt == "JPEG":
-        # JPEG does not support transparency: always disable bg removal and fill white on alpha
-        img = flatten_to_white_rgb(img)
-    else:
-        if options["remove_bg"]:
-            img = remove_white_background(
-                img,
-                mode=options["bg_mode"],
-                tolerance=options["tolerance"],
-                smooth_edges=options["smooth_edges"],
-                smooth_radius=options["smooth_radius"],
-            )
-        else:
-            if img.mode == "CMYK":
-                img = img.convert("RGB")
-            elif img.mode == "P" and "transparency" in img.info:
-                img = img.convert("RGBA")
-            elif img.mode not in ("RGB", "RGBA", "L", "LA"):
-                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+    # 4. Normalize color mode for lossless PNG output
+    if not do_remove_bg:
+        if img.mode == "CMYK":
+            img = img.convert("RGB")
+        elif img.mode == "P" and "transparency" in img.info:
+            img = img.convert("RGBA")
+        elif img.mode not in ("RGB", "RGBA", "L", "LA"):
+            img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
 
-    # 4. Optional non-AI quality enhancement (foreground-aware auto-enhance + RGB UnsharpMask)
+    # 5. Optional non-AI quality enhancement (runs while alpha margin holds clean foreground RGB)
     img = enhance_image_quality(
         img,
         sharpen=options.get("sharpen", "none"),
         auto_enhance=options.get("auto_enhance", False),
     )
 
-    # 5. High-fidelity encode preserving ICC color profile and DPI
+    # 6. Zero RGB on strictly transparent pixels right before encoding for compact PNG
+    if do_remove_bg:
+        img = _zero_transparent_rgb(img)
+
+    # 7. High-fidelity lossless PNG encode preserving ICC color profile and DPI
     buf = io.BytesIO()
-    if fmt == "PNG":
-        save_kwargs: Dict[str, Any] = {"format": "PNG", "compress_level": 3}
-        if icc_bytes:
-            save_kwargs["icc_profile"] = icc_bytes
-        if dpi_tuple:
-            save_kwargs["dpi"] = dpi_tuple
-        img.save(buf, **save_kwargs)
-    elif fmt == "WEBP":
-        if options.get("webp_lossless", False):
-            save_kwargs = {"format": "WEBP", "lossless": True, "quality": 80, "method": 4}
-        else:
-            save_kwargs = {
-                "format": "WEBP",
-                "quality": options.get("quality", 95),
-                "method": 4,
-            }
-        if icc_bytes:
-            save_kwargs["icc_profile"] = icc_bytes
-        img.save(buf, **save_kwargs)
-    else:
-        q = options.get("quality", 95)
-        # Use 4:4:4 full chroma subsampling at high quality (>=90) to prevent color bleeding on text/edges
-        save_kwargs = {
-            "format": "JPEG",
-            "quality": q,
-            "subsampling": 0 if q >= 90 else 2,
-        }
-        if icc_bytes:
-            save_kwargs["icc_profile"] = icc_bytes
-        if dpi_tuple:
-            save_kwargs["dpi"] = dpi_tuple
-        img.save(buf, **save_kwargs)
+    save_kwargs: Dict[str, Any] = {"format": "PNG", "compress_level": 3}
+    if icc_bytes:
+        save_kwargs["icc_profile"] = icc_bytes
+    if dpi_tuple:
+        save_kwargs["dpi"] = dpi_tuple
+    img.save(buf, **save_kwargs)
 
     data = buf.getvalue()
     buf.close()
@@ -814,82 +1094,90 @@ def run_batch_job(
     zip_lock = threading.Lock()
 
     try:
-        with zipfile.ZipFile(
-            job.zip_path,
-            mode="w",
-            compression=zipfile.ZIP_STORED,
-            allowZip64=True,
-        ) as zf:
+        is_ai_job = bool(options.get("remove_bg") and options.get("bg_mode") == "ai")
+        with JOB_EXECUTION_SEMAPHORE:
+            if is_ai_job:
+                # Pre-load/download ONNX model once before spawning worker threads
+                ensure_ai_session_ready(options.get("ai_model"))
 
-            def worker(task: Tuple[str, str, str]) -> Dict[str, Any]:
-                src_path, display_name, out_name = task
-                t0 = time.perf_counter()
-                try:
-                    encoded_bytes = process_single_image(src_path, options)
-                    with zip_lock:
-                        zf.writestr(out_name, encoded_bytes)
-                    del encoded_bytes
-                    elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
-                    return {
-                        "status": "ok",
-                        "src_name": display_name,
-                        "out_name": out_name,
-                        "ms": elapsed_ms,
-                    }
-                except Exception as exc:
-                    elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
-                    return {
-                        "status": "error",
-                        "src_name": display_name,
-                        "out_name": out_name,
-                        "ms": elapsed_ms,
-                        "error": str(exc),
-                    }
+            with zipfile.ZipFile(
+                job.zip_path,
+                mode="w",
+                compression=zipfile.ZIP_STORED,
+                allowZip64=True,
+            ) as zf:
 
-            # Bounded submission window prevents high RAM usage on thousands of files
-            max_in_flight = MAX_WORKERS * 4
-            task_iter = iter(tasks)
-            in_flight = set()
-
-            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-                for _ in range(min(max_in_flight, total)):
+                def worker(task: Tuple[str, str, str]) -> Dict[str, Any]:
+                    src_path, display_name, out_name = task
+                    t0 = time.perf_counter()
                     try:
-                        in_flight.add(executor.submit(worker, next(task_iter)))
-                    except StopIteration:
-                        break
+                        encoded_bytes = process_single_image(src_path, options)
+                        with zip_lock:
+                            zf.writestr(out_name, encoded_bytes)
+                        del encoded_bytes
+                        elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+                        return {
+                            "status": "ok",
+                            "src_name": display_name,
+                            "out_name": out_name,
+                            "ms": elapsed_ms,
+                        }
+                    except Exception as exc:
+                        elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+                        return {
+                            "status": "error",
+                            "src_name": display_name,
+                            "out_name": out_name,
+                            "ms": elapsed_ms,
+                            "error": str(exc),
+                        }
 
-                while in_flight:
-                    done_futures, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
-                    for fut in done_futures:
-                        result = fut.result()
-                        completed += 1
-                        if result["status"] == "ok":
-                            success_count += 1
-                        else:
-                            error_count += 1
+                # AI jobs use fewer concurrent Python threads because ONNX Runtime already
+                # parallelizes internally across CPU cores (prevents thread thrashing & OOM).
+                effective_workers = AI_MAX_WORKERS if is_ai_job else MAX_WORKERS
+                max_in_flight = effective_workers * (2 if is_ai_job else 4)
+                task_iter = iter(tasks)
+                in_flight = set()
 
-                        percent = round((completed / total) * 100, 1) if total else 100.0
-                        job.push_event(
-                            "progress",
-                            {
-                                "index": completed,
-                                "total": total,
-                                "percent": percent,
-                                "status": result["status"],
-                                "src_name": result["src_name"],
-                                "out_name": result["out_name"],
-                                "ms": result["ms"],
-                                "error": result.get("error", ""),
-                                "success_count": success_count,
-                                "error_count": error_count,
-                            },
-                        )
-
+                with ThreadPoolExecutor(max_workers=effective_workers) as executor:
+                    for _ in range(min(max_in_flight, total)):
                         try:
-                            next_task = next(task_iter)
-                            in_flight.add(executor.submit(worker, next_task))
+                            in_flight.add(executor.submit(worker, next(task_iter)))
                         except StopIteration:
-                            pass
+                            break
+
+                    while in_flight:
+                        done_futures, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                        for fut in done_futures:
+                            result = fut.result()
+                            completed += 1
+                            if result["status"] == "ok":
+                                success_count += 1
+                            else:
+                                error_count += 1
+
+                            percent = round((completed / total) * 100, 1) if total else 100.0
+                            job.push_event(
+                                "progress",
+                                {
+                                    "index": completed,
+                                    "total": total,
+                                    "percent": percent,
+                                    "status": result["status"],
+                                    "src_name": result["src_name"],
+                                    "out_name": result["out_name"],
+                                    "ms": result["ms"],
+                                    "error": result.get("error", ""),
+                                    "success_count": success_count,
+                                    "error_count": error_count,
+                                },
+                            )
+
+                            try:
+                                next_task = next(task_iter)
+                                in_flight.add(executor.submit(worker, next_task))
+                            except StopIteration:
+                                pass
 
         if temp_dir and os.path.exists(temp_dir):
             shutil.rmtree(temp_dir, ignore_errors=True)
@@ -913,6 +1201,7 @@ def run_batch_job(
             finished=True,
         )
     except Exception as exc:
+        _safe_remove_file(job.zip_path)
         job.push_event(
             "fatal_error",
             {"error": f"Lỗi nghiêm trọng khi tạo file ZIP: {exc}"},
@@ -924,19 +1213,11 @@ def run_batch_job(
 
 
 def extract_processing_options(data: Dict[str, Any]) -> Dict[str, Any]:
-    fmt = str(data.get("output_format", "PNG")).strip().upper()
-    if fmt == "JPG":
-        fmt = "JPEG"
-    if fmt not in ("PNG", "WEBP", "JPEG"):
-        fmt = "PNG"
-
     remove_bg = parse_bool(data.get("remove_bg"), default=False)
-    if fmt == "JPEG":
-        remove_bg = False
 
-    bg_mode = str(data.get("bg_mode", "global")).strip().lower()
-    if bg_mode not in ("global", "edge"):
-        bg_mode = "global"
+    bg_mode = str(data.get("bg_mode", "ai")).strip().lower()
+    if bg_mode not in ("global", "ai"):
+        bg_mode = "ai" if get_ai_bg_status()["available"] else "global"
 
     sharpen = str(data.get("sharpen", "none")).strip().lower()
     if sharpen not in ("none", "light", "medium", "strong"):
@@ -946,13 +1227,12 @@ def extract_processing_options(data: Dict[str, Any]) -> Dict[str, Any]:
         "width": parse_positive_int(data.get("width")),
         "height": parse_positive_int(data.get("height")),
         "keep_aspect": parse_bool(data.get("keep_aspect"), default=True),
-        "output_format": fmt,
-        "quality": parse_int_clamped(data.get("quality"), default=95, min_val=60, max_val=100),
-        "webp_lossless": parse_bool(data.get("webp_lossless"), default=False),
+        "output_format": "PNG",
         "sharpen": sharpen,
         "auto_enhance": parse_bool(data.get("auto_enhance"), default=False),
         "remove_bg": remove_bg,
         "bg_mode": bg_mode,
+        "ai_model": validate_ai_model(data.get("ai_model")),
         "tolerance": parse_int_clamped(data.get("tolerance"), default=25, min_val=0, max_val=100),
         "smooth_edges": parse_bool(data.get("smooth_edges"), default=True),
         "smooth_radius": parse_float(data.get("smooth_radius"), default=1.0, min_val=0.0, max_val=3.0),
@@ -960,7 +1240,7 @@ def extract_processing_options(data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def format_to_ext(output_format: str) -> str:
-    return {"PNG": "png", "WEBP": "webp", "JPEG": "jpg"}.get(output_format, "png")
+    return "png"
 
 
 # ---------------------------------------------------------------------------
@@ -970,24 +1250,35 @@ def format_to_ext(output_format: str) -> str:
 
 @app.route("/health", methods=["GET"])
 def health():
+    ai_status = get_ai_bg_status()
     return jsonify(
         {
             "status": "ok",
             "workers": MAX_WORKERS,
             "server_browse_enabled": ENABLE_SERVER_BROWSE,
+            "ai_bg_available": ai_status["available"],
+            "ai_bg_status": ai_status["status"],
         }
     )
+
+
+@app.route("/api/ai-status", methods=["GET"])
+def api_ai_status():
+    """Return readiness of the optional offline ONNX AI background removal hook."""
+    return jsonify(get_ai_bg_status())
 
 
 @app.route("/")
 def index():
     os.makedirs(DEFAULT_OUTPUT_DIR, exist_ok=True)
+    ai_status = get_ai_bg_status()
     return render_template(
         "index.html",
         default_output_dir=SERVER_BROWSE_ROOT or DEFAULT_OUTPUT_DIR,
         max_workers=MAX_WORKERS,
         enable_server_browse=ENABLE_SERVER_BROWSE,
         zip_ttl_minutes=round(ZIP_TTL_SECONDS / 60) if ZIP_TTL_SECONDS > 0 else 0,
+        ai_bg_status=ai_status,
     )
 
 
@@ -1186,18 +1477,13 @@ def api_preview():
 
         # For huge full-res images, cap preview display payload while preserving exact stats
         preview_display_bytes = encoded_bytes
-        fmt = options["output_format"]
-        mime = {"PNG": "image/png", "WEBP": "image/webp", "JPEG": "image/jpeg"}[fmt]
+        fmt = "PNG"
+        mime = "image/png"
         if max(out_w, out_h) > 1400:
             disp_img = processed_img.copy()
             disp_img.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
             disp_buf = io.BytesIO()
-            if fmt == "PNG":
-                disp_img.save(disp_buf, format="PNG", compress_level=1)
-            elif fmt == "WEBP":
-                disp_img.save(disp_buf, format="WEBP", quality=88, method=2)
-            else:
-                disp_img.save(disp_buf, format="JPEG", quality=88)
+            disp_img.save(disp_buf, format="PNG", compress_level=1)
             preview_display_bytes = disp_buf.getvalue()
             disp_buf.close()
 
@@ -1220,6 +1506,8 @@ def api_preview():
                 "preview_data_url": f"data:{mime};base64,{preview_b64}",
             }
         )
+    except AIBackgroundNotReadyError as exc:
+        return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         return jsonify({"error": f"Không thể tạo ảnh xem trước: {exc}"}), 400
 
@@ -1240,6 +1528,11 @@ def api_process_upload():
     output_dir = requested_output_dir if save_to_server else DEFAULT_OUTPUT_DIR
     zip_name_raw = request.form.get("zip_name", "").strip()
     options = extract_processing_options(request.form)
+
+    if options["remove_bg"] and options["bg_mode"] == "ai":
+        ai_status = get_ai_bg_status()
+        if not ai_status["available"]:
+            return jsonify({"error": ai_status["message"]}), 400
 
     job_id = uuid.uuid4().hex
     temp_dir = tempfile.mkdtemp(prefix="imgbatch_")
@@ -1319,6 +1612,10 @@ def api_process_folder():
         ), 400
 
     options = extract_processing_options(payload)
+    if options["remove_bg"] and options["bg_mode"] == "ai":
+        ai_status = get_ai_bg_status()
+        if not ai_status["available"]:
+            return jsonify({"error": ai_status["message"]}), 400
     job_id = uuid.uuid4().hex
     try:
         zip_path, zip_filename = build_zip_output_path(
@@ -1409,7 +1706,11 @@ def api_progress(job_id: str):
 def api_download(job_id: str):
     """Download the generated ZIP file to any client device on the LAN."""
     job = get_job(job_id)
-    if not job or not os.path.isfile(job.zip_path):
+    if not job:
+        return jsonify({"error": "File ZIP không tồn tại hoặc đã bị xóa."}), 404
+    if not job.finished:
+        return jsonify({"error": "Tiến trình đang xử lý, file ZIP chưa sẵn sàng."}), 409
+    if not os.path.isfile(job.zip_path):
         return jsonify({"error": "File ZIP không tồn tại hoặc đã bị xóa."}), 404
 
     return send_file(
@@ -1424,7 +1725,11 @@ def api_download(job_id: str):
 def api_job_files(job_id: str):
     """List processed image entries inside the generated ZIP file (paginated) for visual inspection."""
     job = get_job(job_id)
-    if not job or not os.path.isfile(job.zip_path):
+    if not job:
+        return jsonify({"error": "File ZIP không tồn tại hoặc đã bị xóa."}), 404
+    if not job.finished:
+        return jsonify({"error": "Tiến trình đang xử lý, vui lòng đợi hoàn tất."}), 409
+    if not os.path.isfile(job.zip_path):
         return jsonify({"error": "File ZIP không tồn tại hoặc đã bị xóa."}), 404
 
     page = max(1, parse_int_clamped(request.args.get("page"), default=1, min_val=1, max_val=100000))
@@ -1468,7 +1773,11 @@ def api_job_files(job_id: str):
 def api_job_image(job_id: str, filename: str):
     """Stream one processed image directly from the generated ZIP archive for inspection."""
     job = get_job(job_id)
-    if not job or not os.path.isfile(job.zip_path):
+    if not job:
+        return jsonify({"error": "File ZIP không tồn tại."}), 404
+    if not job.finished:
+        return jsonify({"error": "Tiến trình đang xử lý, vui lòng đợi hoàn tất."}), 409
+    if not os.path.isfile(job.zip_path):
         return jsonify({"error": "File ZIP không tồn tại."}), 404
 
     ext = os.path.splitext(filename)[1].lower()
@@ -1482,9 +1791,10 @@ def api_job_image(job_id: str, filename: str):
 
     try:
         with zipfile.ZipFile(job.zip_path, "r") as zf:
-            if filename not in zf.namelist():
+            try:
+                data = zf.read(filename)
+            except KeyError:
                 return jsonify({"error": "Không tìm thấy ảnh trong ZIP."}), 404
-            data = zf.read(filename)
     except Exception as exc:
         return jsonify({"error": f"Không thể đọc ảnh từ ZIP: {exc}"}), 500
 
@@ -1517,7 +1827,9 @@ def print_startup_banner(port: int = 8686) -> None:
             print(f"  * Mạng LAN  : http://{ip}:{port}")
     else:
         print(f"  * Mạng LAN  : (Không phát hiện IP LAN, đang bind 0.0.0.0:{port})")
-    print(f"  * Luồng CPU : {MAX_WORKERS} workers (ThreadPoolExecutor)")
+    ai_status = get_ai_bg_status()
+    print(f"  * Luồng CPU : {MAX_WORKERS} workers (AI rembg: {AI_MAX_WORKERS} workers)")
+    print(f"  * AI rembg  : {ai_status['message']}")
     print(f"  * Duyệt SV  : {'BẬT' if ENABLE_SERVER_BROWSE else 'TẮT (Chuẩn bảo mật Web/Docker)'}")
     print(f"  * Lưu tạm   : {DEFAULT_OUTPUT_DIR} (tự dọn sau {ZIP_TTL_SECONDS}s)")
     print(f"{sep}\n")

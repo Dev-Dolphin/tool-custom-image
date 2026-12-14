@@ -12,13 +12,21 @@ services:
       - OUTPUT_DIR=/tmp/imgbatch_outputs
       # Tự động xóa file ZIP tạm trên container sau 1 giờ (3600 giây) để tránh đầy ổ cứng.
       - ZIP_TTL_SECONDS=3600
-      # Để trống hoặc chỉnh số luồng CPU xử lý ảnh song song (mặc định min(cpu_count, 8)):
+      # Cấu hình AI Offline (rembg + ONNX Runtime CPU):
+      - U2NET_HOME=/app/models
+      - REMBG_MODEL=isnet-general-use
+      # Đặt false nếu triển khai lên server công ty hoàn toàn không có Internet (đã chép sẵn .onnx vào ./models):
+      - AI_ALLOW_DOWNLOAD=true
+      # Số luồng xử lý song song cho chế độ AI (khuyên dùng 1-2 trên CPU để tránh tranh tài nguyên):
+      - AI_MAX_WORKERS=2
+      # Để trống hoặc chỉnh số luồng CPU xử lý ảnh song song cho chế độ Offline nhanh (mặc định min(cpu_count, 8)):
       # - MAX_WORKERS=8
-
-    # Nếu sau này công ty muốn gắn thêm thư mục NAS dùng chung:
-    #   1. Đổi ENABLE_SERVER_BROWSE=true
-    #   2. Thêm biến: SERVER_BROWSE_ROOT=/shared
-    #   3. Bỏ comment mục volumes bên dưới:
-    # volumes:
-    #   - /path/to/company/shared:/shared
+      # Giới hạn số job xử lý ảnh chạy đồng thời giữa nhiều user LAN (mặc định 3):
+      # - MAX_CONCURRENT_JOBS=3
+    volumes:
+      # Lưu trữ bền vững các file model .onnx của rembg (chỉ tải 1 lần, lần sau chạy 100% offline)
+      - ./models:/app/models
+      # Nếu muốn gắn thêm thư mục NAS dùng chung: đổi ENABLE_SERVER_BROWSE=true, thêm SERVER_BROWSE_ROOT=/shared
+      # và bỏ comment dòng dưới:
+      # - /path/to/company/shared:/shared
 

@@ -2,3 +2,5 @@ Flask>=3.0.0
 Pillow>=10.0.0
 numpy>=1.26.0
 gunicorn>=22.0.0
+rembg[cpu]>=2.0.59
+

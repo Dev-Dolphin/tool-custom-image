@@ -12,6 +12,8 @@ __pycache__/
 output/
 *.zip
 *.tar
+*.onnx
+models/**/*.onnx
 
 # Environment & IDE files
 .env

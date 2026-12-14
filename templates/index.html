@@ -96,6 +96,18 @@
       box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
     }
 
+    .mode-option.mode-pending {
+      border-style: dashed;
+      background: #f8fafc;
+      opacity: 0.78;
+      cursor: not-allowed;
+    }
+
+    .mode-option.mode-pending:hover {
+      border-color: #cbd5e1;
+      background: #f8fafc;
+    }
+
     .console-log {
       background: var(--console-bg);
       color: #e2e8f0;
@@ -288,7 +300,7 @@
   </style>
 </head>
 
-<body>
+<body data-server-browse="{{ 'true' if enable_server_browse else 'false' }}">
   <!-- Header -->
   <header class="app-header py-3 mb-4">
     <div class="container">
@@ -495,57 +507,10 @@
           </div>
 
           <div>
-            <label class="form-label small fw-semibold d-block">Định dạng ảnh xuất</label>
-            <div class="btn-group w-100" role="group" aria-label="Output format">
-              <input type="radio" class="btn-check" name="outputFormat" id="fmtPng" value="PNG" checked />
-              <label class="btn btn-outline-primary" for="fmtPng">
-                <strong>PNG</strong> <span class="small d-none d-sm-inline">(Nền trong suốt)</span>
-              </label>
-
-              <input type="radio" class="btn-check" name="outputFormat" id="fmtWebp" value="WEBP" />
-              <label class="btn btn-outline-primary" for="fmtWebp">
-                <strong>WEBP</strong> <span class="small d-none d-sm-inline">(Nhẹ + Trong suốt)</span>
-              </label>
-
-              <input type="radio" class="btn-check" name="outputFormat" id="fmtJpeg" value="JPEG" />
-              <label class="btn btn-outline-primary" for="fmtJpeg">
-                <strong>JPEG</strong> <span class="small d-none d-sm-inline">(Nền trắng)</span>
-              </label>
-            </div>
-            <div id="jpegNotice" class="alert alert-warning py-2 px-3 small mt-2 mb-0 d-none">
-              <i class="bi bi-info-circle-fill me-1"></i>
-              Chọn <strong>JPEG</strong> sẽ tự động tắt tùy chọn tách nền trong suốt và fill nền trắng cho ảnh gốc có
-              kênh alpha.
-            </div>
-
-            <!-- Format-specific Quality Control -->
-            <div id="pngQualityNote" class="text-success small mt-2">
+            <div class="text-success small">
               <i class="bi bi-shield-check me-1"></i>
-              <strong>PNG Lossless 100%:</strong> giữ nguyên chất lượng từng pixel, bảo toàn hồ sơ màu ICC &amp; DPI
-              gốc.
-            </div>
-
-            <div id="lossyQualityBox" class="mt-3 p-3 rounded bg-light border d-none">
-              <div id="webpLosslessRow" class="form-check form-switch mb-2 d-none">
-                <input class="form-check-input" type="checkbox" role="switch" id="webpLosslessToggle" />
-                <label class="form-check-label small fw-semibold" for="webpLosslessToggle">
-                  WEBP Lossless (giữ 100% chất lượng gốc, nhẹ hơn PNG)
-                </label>
-              </div>
-              <div id="qualitySliderWrap">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <label for="qualitySlider" class="form-label small fw-semibold mb-0">
-                    Chất lượng nén ảnh (Quality)
-                  </label>
-                  <span class="badge text-bg-primary" id="qualityValue">95</span>
-                </div>
-                <input type="range" class="form-range" id="qualitySlider" min="60" max="100" step="1" value="95" />
-                <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
-                  <span>60 (Nhẹ)</span>
-                  <span>95 (Mặc định — Siêu nét 4:4:4)</span>
-                  <span>100 (Tối đa)</span>
-                </div>
-              </div>
+              <strong>Định dạng xuất PNG Lossless 100%:</strong> hỗ trợ nền trong suốt, giữ nguyên chất lượng từng
+              pixel, bảo toàn hồ sơ màu ICC &amp; DPI gốc.
             </div>
 
             <!-- Optional Non-AI Quality Enhancement -->
@@ -578,12 +543,12 @@
           </div>
         </div>
 
-        <!-- 3. White Background Removal, Edge Smoothing & Live Preview -->
+        <!-- 3. Background Removal, Edge Smoothing & Live Preview -->
         <div class="studio-card p-3 p-md-4 mb-4" id="bgCard">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="card-section-title">
               <i class="bi bi-magic text-primary"></i>
-              <span>3. Tách nền trắng &amp; Làm mượt viền (Không AI)</span>
+              <span>3. Tách nền &amp; Làm mượt viền</span>
             </div>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" role="switch" id="removeBgToggle" />
@@ -595,299 +560,349 @@
             <label class="form-label small fw-semibold">Chế độ tách nền</label>
             <div class="row g-2 mb-3">
               <div class="col-sm-6">
-                <label class="mode-option active d-block w-100" id="modeGlobalCard" for="bgModeGlobal">
-                  <div class="d-flex align-items-center gap-2 mb-1">
-                    <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeGlobal" value="global"
-                      checked />
-                    <span class="fw-semibold small">Global (Nhanh nhất)</span>
+                <label
+                  class="mode-option d-block w-100 h-100 {% if ai_bg_status.available %}active{% else %}mode-pending{% endif %}"
+                  id="modeAiCard" for="bgModeAi" title="{{ ai_bg_status.message }}">
+                  <div class="d-flex align-items-center justify-content-between gap-1 mb-1">
+                    <div class="d-flex align-items-center gap-2">
+                      <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeAi" value="ai"
+                        {% if ai_bg_status.available %}checked{% else %}disabled{% endif %} />
+                      <span class="fw-semibold small">AI Offline (rembg)</span>
+                    </div>
+                    {% if ai_bg_status.available %}
+                    <span class="badge text-bg-success" style="font-size: 0.68rem;">Sẵn sàng</span>
+                    {% else %}
+                    <span class="badge text-bg-secondary" style="font-size: 0.68rem;">Chưa cài</span>
+                    {% endif %}
                   </div>
-                  <div class="text-muted" style="font-size: 0.78rem;">
-                    Dùng NumPy lọc toàn bộ pixel trắng theo ngưỡng độ nhạy.
+                  <div class="text-muted" style="font-size: 0.76rem;">
+                    {% if ai_bg_status.available %}
+                    Tách chuẩn sản phẩm &amp; vật thể màu trắng (ONNX CPU, tự lưu cache vào <code>models/</code>).
+                    {% else %}
+                    {{ ai_bg_status.message }}
+                    {% endif %}
                   </div>
                 </label>
               </div>
               <div class="col-sm-6">
-                <label class="mode-option d-block w-100" id="modeEdgeCard" for="bgModeEdge">
+                <label class="mode-option d-block w-100 h-100 {% if not ai_bg_status.available %}active{% endif %}"
+                  id="modeGlobalCard" for="bgModeGlobal">
                   <div class="d-flex align-items-center gap-2 mb-1">
-                    <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeEdge" value="edge" />
-                    <span class="fw-semibold small">Edge (Giữ chi tiết trắng)</span>
+                    <input class="form-check-input mt-0" type="radio" name="bgMode" id="bgModeGlobal" value="global"
+                      {% if not ai_bg_status.available %}checked{% endif %} />
+                    <span class="fw-semibold small">Global (Logo / Chữ)</span>
                   </div>
-                  <div class="text-muted" style="font-size: 0.78rem;">
-                    Flood-fill loang từ các góc và cạnh ngoài vào, giữ vùng trắng bên trong.
+                  <div class="text-muted" style="font-size: 0.76rem;">
+                    Lọc nhanh toàn ảnh kể cả lỗ trắng bên trong (chữ O, A, icon, khung).
                   </div>
                 </label>
               </div>
             </div>
 
-            <div class="mb-3">
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <label for="toleranceSlider" class="form-label small fw-semibold mb-0">
-                  Độ nhạy màu trắng (Tolerance)
-                </label>
-                <span class="badge text-bg-primary" id="toleranceValue">25</span>
-              </div>
-              <input type="range" class="form-range" id="toleranceSlider" min="0" max="100" step="1" value="25" />
-              <div class="d-flex justify-content-between text-muted" style="font-size: 0.75rem;">
-                <span>0 (Chỉ trắng tinh #FFF)</span>
-                <span>25 (Mặc định)</span>
-                <span>100 (Mở rộng xám sáng)</span>
-              </div>
-            </div>
-
-            <div class="border-top pt-3">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="form-check form-switch mb-0">
-                  <input class="form-check-input" type="checkbox" role="switch" id="smoothEdgesToggle" checked />
-                  <label class="form-check-label small fw-semibold" for="smoothEdgesToggle">
-                    Làm mượt viền (Anti-aliasing &amp; khử viền trắng)
+            <div id="aiBgParamsBox" class="mb-3 d-none">
+              <div class="p-3 rounded-3 border bg-light-subtle">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <label for="aiModelSelect" class="form-label small fw-semibold mb-0">
+                    <i class="bi bi-cpu text-success me-1"></i>Chọn model AI (rembg)
                   </label>
+                  <span class="badge text-bg-light border text-dark" style="font-size: 0.7rem;">
+                    ONNX CPU • Lưu offline tại <code>models/</code>
+                  </span>
                 </div>
-                <span class="badge text-bg-secondary" id="smoothRadiusValue">1.0 px</span>
-              </div>
-              <input type="range" class="form-range" id="smoothRadiusSlider" min="0.5" max="3.0" step="0.5"
-                value="1.0" />
-            </div>
-          </div>
-
-          <!-- Live Background Removal Preview Section -->
-          <div class="border-top mt-3 pt-3">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-              <div class="fw-semibold small d-flex align-items-center gap-1 text-dark">
-                <i class="bi bi-eye-fill text-primary"></i>
-                <span>Xem trước tách nền (kiểm tra trên nền màu)</span>
-              </div>
-              <div class="d-flex align-items-center gap-2">
-                <div class="form-check form-switch mb-0 small">
-                  <input class="form-check-input" type="checkbox" role="switch" id="autoPreviewToggle" checked />
-                  <label class="form-check-label text-muted" for="autoPreviewToggle">Tự cập nhật</label>
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnRunPreview">
-                  <i class="bi bi-search me-1"></i>Xem trước ngay
-                </button>
-              </div>
-            </div>
-
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-              <div class="input-group input-group-sm" style="max-width: 310px;">
-                <button class="btn btn-outline-secondary" type="button" id="btnPrevSample" title="Ảnh mẫu trước">
-                  <i class="bi bi-chevron-left"></i>
-                </button>
-                <select class="form-select" id="previewSampleSelect" aria-label="Chọn ảnh mẫu xem trước">
-                  <option value="">-- Chưa chọn ảnh nguồn --</option>
+                <select class="form-select form-select-sm mb-2" id="aiModelSelect">
+                  {% for m in ai_bg_status.models %}
+                  <option value="{{ m.id }}" data-desc="{{ m.desc }}"
+                    {% if m.id == ai_bg_status.default_model %}selected{% endif %}>
+                    {{ m.label }} — {{ 'Đã có sẵn offline' if m.cached else ('Tải lần đầu ~' ~ m.size_mb ~ ' MB') }}
+                  </option>
+                  {% endfor %}
                 </select>
-                <button class="btn btn-outline-secondary" type="button" id="btnNextSample" title="Ảnh mẫu tiếp">
-                  <i class="bi bi-chevron-right"></i>
-                </button>
-              </div>
-
-              <div class="d-flex align-items-center gap-1" id="previewBackdropSwatches"
-                title="Đổi màu nền kiểm tra để soi vùng trong suốt & viền trắng">
-                <span class="small text-muted me-1">Nền soi:</span>
-                <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
-                  title="Caro tối (dễ soi nền trong suốt)"></button>
-                <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light"
-                  title="Caro sáng"></button>
-                <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black"
-                  title="Đen (soi viền trắng / halo cực rõ)"></button>
-                <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
-                  title="Xanh lá Chroma"></button>
-                <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
-                  title="Xanh dương"></button>
-                <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink"
-                  title="Hồng đậm"></button>
+                <div class="text-muted" id="aiModelDesc" style="font-size: 0.76rem;"></div>
+                <div class="text-muted mt-1" style="font-size: 0.74rem;">
+                  <i class="bi bi-info-circle me-1"></i>
+                  Lần đầu dùng một model chưa tải sẽ mất vài chục giây để tải file <code>.onnx</code> vào thư mục
+                  <code>models/</code>; các lần sau chạy 100% offline.
+                </div>
               </div>
             </div>
 
-            <div id="previewErrorBox" class="alert alert-warning py-2 px-3 small d-none mb-2"></div>
+            <div id="offlineBgParamsBox">
+              <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <label for="toleranceSlider" class="form-label small fw-semibold mb-0">
+                    Độ nhạy màu trắng (Tolerance)
+                  </label>
+                  <span class="badge text-bg-primary" id="toleranceValue">25</span>
+                </div>
+                <input type="range" class="form-range" id="toleranceSlider" min="0" max="100" step="1" value="25" />
+                <div class="d-flex justify-content-between text-muted" style="font-size: 0.75rem;">
+                  <span>0 (Chỉ trắng tinh #FFF)</span>
+                  <span>25 (Mặc định)</span>
+                  <span>100 (Mở rộng xám sáng)</span>
+                </div>
+              </div>
+            </div>
 
-            <div id="previewContainer" class="d-none">
+              <div class="border-top pt-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="smoothEdgesToggle" checked />
+                    <label class="form-check-label small fw-semibold" for="smoothEdgesToggle">
+                      Làm mượt viền &amp; Khử lem (Guided Matting + Khử viền màu)
+                    </label>
+                  </div>
+                  <span class="badge text-bg-secondary" id="smoothRadiusValue">1.0 px</span>
+                </div>
+                <input type="range" class="form-range" id="smoothRadiusSlider" min="0.5" max="3.0" step="0.5"
+                  value="1.0" />
+                <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
+                  <span>0.5 px (Sắc gọn)</span>
+                  <span>1.0 px (Mượt tự nhiên)</span>
+                  <span>3.0 px (Mềm rộng)</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Background Removal Preview Section -->
+            <div class="border-top mt-3 pt-3">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                <span id="previewTransparencyBadge" class="badge text-bg-secondary px-2 py-1"></span>
-                <span id="previewMetaText" class="small text-muted"></span>
+                <div class="fw-semibold small d-flex align-items-center gap-1 text-dark">
+                  <i class="bi bi-eye-fill text-primary"></i>
+                  <span>Xem trước tách nền (kiểm tra trên nền màu)</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <div class="form-check form-switch mb-0 small">
+                    <input class="form-check-input" type="checkbox" role="switch" id="autoPreviewToggle" checked />
+                    <label class="form-check-label text-muted" for="autoPreviewToggle">Tự cập nhật</label>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnRunPreview">
+                    <i class="bi bi-search me-1"></i>Xem trước ngay
+                  </button>
+                </div>
               </div>
 
-              <div class="row g-2">
-                <div class="col-6">
-                  <div class="small fw-semibold text-muted mb-1 text-center">Ảnh gốc</div>
-                  <div class="preview-stage bg-check-dark" id="previewOrigStage">
-                    <img id="previewOrigImg" alt="Ảnh gốc" />
-                  </div>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div class="input-group input-group-sm" style="max-width: 310px;">
+                  <button class="btn btn-outline-secondary" type="button" id="btnPrevSample" title="Ảnh mẫu trước">
+                    <i class="bi bi-chevron-left"></i>
+                  </button>
+                  <select class="form-select" id="previewSampleSelect" aria-label="Chọn ảnh mẫu xem trước">
+                    <option value="">-- Chưa chọn ảnh nguồn --</option>
+                  </select>
+                  <button class="btn btn-outline-secondary" type="button" id="btnNextSample" title="Ảnh mẫu tiếp">
+                    <i class="bi bi-chevron-right"></i>
+                  </button>
                 </div>
-                <div class="col-6">
-                  <div class="small fw-semibold text-primary mb-1 text-center">Sau xử lý (bấm để phóng to)</div>
-                  <div class="preview-stage bg-check-dark" id="previewResultStage">
-                    <img id="previewResultImg" alt="Ảnh sau xử lý" />
-                    <div id="previewSpinner" class="preview-overlay-spinner d-none">
-                      <span class="spinner-border spinner-border-sm me-2"></span>Đang tạo...
+
+                <div class="d-flex align-items-center gap-1" id="previewBackdropSwatches"
+                  title="Đổi màu nền kiểm tra để soi vùng trong suốt & viền trắng">
+                  <span class="small text-muted me-1">Nền soi:</span>
+                  <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
+                    title="Caro tối (dễ soi nền trong suốt)"></button>
+                  <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light"
+                    title="Caro sáng"></button>
+                  <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black"
+                    title="Đen (soi viền trắng / halo cực rõ)"></button>
+                  <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
+                    title="Xanh lá Chroma"></button>
+                  <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
+                    title="Xanh dương"></button>
+                  <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink"
+                    title="Hồng đậm"></button>
+                </div>
+              </div>
+
+              <div id="previewErrorBox" class="alert alert-warning py-2 px-3 small d-none mb-2"></div>
+
+              <div id="previewContainer" class="d-none">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <span id="previewTransparencyBadge" class="badge text-bg-secondary px-2 py-1"></span>
+                  <span id="previewMetaText" class="small text-muted"></span>
+                </div>
+
+                <div class="row g-2">
+                  <div class="col-6">
+                    <div class="small fw-semibold text-muted mb-1 text-center">Ảnh gốc</div>
+                    <div class="preview-stage bg-check-dark" id="previewOrigStage">
+                      <img id="previewOrigImg" alt="Ảnh gốc" />
+                    </div>
+                  </div>
+                  <div class="col-6">
+                    <div class="small fw-semibold text-primary mb-1 text-center">Sau xử lý (bấm để phóng to)</div>
+                    <div class="preview-stage bg-check-dark" id="previewResultStage">
+                      <img id="previewResultImg" alt="Ảnh sau xử lý" />
+                      <div id="previewSpinner" class="preview-overlay-spinner d-none">
+                        <span class="spinner-border spinner-border-sm me-2"></span>Đang tạo...
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- 4. Save ZIP on User's Device & Start Button -->
-        <div class="studio-card p-3 p-md-4">
-          <div class="card-section-title mb-3">
-            <i class="bi bi-file-earmark-zip text-primary"></i>
-            <span>4. Lưu file ZIP về máy của bạn</span>
-          </div>
-
-          <div class="mb-3">
-            <label for="zipNameInput" class="form-label small fw-semibold">
-              Tên file ZIP (tùy chọn)
-            </label>
-            <input type="text" class="form-control" id="zipNameInput"
-              placeholder="Để trống sẽ tự đặt theo ngày giờ (vd: processed_20261211_215900.zip)" />
-          </div>
-
-          <!-- Client-side Directory Picker (File System Access API when supported) -->
-          <div id="clientSaveFolderBox" class="mb-3 d-none">
-            <label class="form-label small fw-semibold">
-              Thư mục lưu trên máy tính của bạn (tùy chọn)
-            </label>
-            <div class="input-group">
-              <input type="text" class="form-control bg-light" id="clientSaveDirDisplay" readonly
-                placeholder="Mặc định: tải về thư mục Downloads của trình duyệt" />
-              <button class="btn btn-outline-primary" type="button" id="btnPickClientSaveDir">
-                <i class="bi bi-folder2-open me-1"></i>Chọn thư mục lưu
-              </button>
-              <button class="btn btn-outline-secondary d-none" type="button" id="btnClearClientSaveDir"
-                title="Dùng lại Downloads mặc định">
-                <i class="bi bi-x-lg"></i>
-              </button>
+          <!-- 4. Save ZIP on User's Device & Start Button -->
+          <div class="studio-card p-3 p-md-4">
+            <div class="card-section-title mb-3">
+              <i class="bi bi-file-earmark-zip text-primary"></i>
+              <span>4. Lưu file ZIP về máy của bạn</span>
             </div>
-            <div class="form-text">
-              File ZIP sau khi xử lý xong sẽ được ghi thẳng vào thư mục bạn chọn trên máy tính.
+
+            <div class="mb-3">
+              <label for="zipNameInput" class="form-label small fw-semibold">
+                Tên file ZIP (tùy chọn)
+              </label>
+              <input type="text" class="form-control" id="zipNameInput"
+                placeholder="Để trống sẽ tự đặt theo ngày giờ (vd: processed_20261211_215900.zip)" />
             </div>
-          </div>
 
-          <!-- Info note for HTTP LAN / browsers without Directory Picker -->
-          <div id="clientSaveFallbackInfo" class="alert alert-light border py-2 px-3 small mb-3 d-none">
-            <i class="bi bi-download text-primary me-1"></i>
-            File ZIP sau khi xử lý sẽ được tải trực tiếp về máy tính / điện thoại của bạn.
-            {% if zip_ttl_minutes > 0 %}
-            <span class="text-muted">(File tạm trên máy chủ tự dọn sau {{ zip_ttl_minutes }} phút.)</span>
-            {% endif %}
-          </div>
+            <!-- Client-side Directory Picker (File System Access API when supported) -->
+            <div id="clientSaveFolderBox" class="mb-3 d-none">
+              <label class="form-label small fw-semibold">
+                Thư mục lưu trên máy tính của bạn (tùy chọn)
+              </label>
+              <div class="input-group">
+                <input type="text" class="form-control bg-light" id="clientSaveDirDisplay" readonly
+                  placeholder="Mặc định: tải về thư mục Downloads của trình duyệt" />
+                <button class="btn btn-outline-primary" type="button" id="btnPickClientSaveDir">
+                  <i class="bi bi-folder2-open me-1"></i>Chọn thư mục lưu
+                </button>
+                <button class="btn btn-outline-secondary d-none" type="button" id="btnClearClientSaveDir"
+                  title="Dùng lại Downloads mặc định">
+                  <i class="bi bi-x-lg"></i>
+                </button>
+              </div>
+              <div class="form-text">
+                File ZIP sau khi xử lý xong sẽ được ghi thẳng vào thư mục bạn chọn trên máy tính.
+              </div>
+            </div>
 
-          <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" id="autoDownloadZip" checked />
-            <label class="form-check-label small" for="autoDownloadZip">
-              Tự động lưu / tải file ZIP về máy ngay khi xử lý xong
-            </label>
-          </div>
+            <!-- Info note for HTTP LAN / browsers without Directory Picker -->
+            <div id="clientSaveFallbackInfo" class="alert alert-light border py-2 px-3 small mb-3 d-none">
+              <i class="bi bi-download text-primary me-1"></i>
+              File ZIP sau khi xử lý sẽ được tải trực tiếp về máy tính / điện thoại của bạn.
+              {% if zip_ttl_minutes > 0 %}
+              <span class="text-muted">(File tạm trên máy chủ tự dọn sau {{ zip_ttl_minutes }} phút.)</span>
+              {% endif %}
+            </div>
 
-          {% if enable_server_browse %}
-          <div class="border-top pt-3 mb-3">
-            <div class="form-check form-switch mb-2">
-              <input class="form-check-input" type="checkbox" role="switch" id="alsoSaveServerToggle" />
-              <label class="form-check-label small fw-semibold" for="alsoSaveServerToggle">
-                Lưu thêm 1 bản trên thư mục dùng chung của Server
+            <div class="form-check mb-3">
+              <input class="form-check-input" type="checkbox" id="autoDownloadZip" checked />
+              <label class="form-check-label small" for="autoDownloadZip">
+                Tự động lưu / tải file ZIP về máy ngay khi xử lý xong
               </label>
             </div>
-            <div id="serverOutputGroup" class="input-group d-none">
-              <input type="text" class="form-control" id="outputDirInput" value="{{ default_output_dir }}" />
-              <button class="btn btn-outline-primary" type="button" id="btnBrowseOutput">
-                <i class="bi bi-folder2-open me-1"></i>Chọn thư mục Server
-              </button>
+
+            {% if enable_server_browse %}
+            <div class="border-top pt-3 mb-3">
+              <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="alsoSaveServerToggle" />
+                <label class="form-check-label small fw-semibold" for="alsoSaveServerToggle">
+                  Lưu thêm 1 bản trên thư mục dùng chung của Server
+                </label>
+              </div>
+              <div id="serverOutputGroup" class="input-group d-none">
+                <input type="text" class="form-control" id="outputDirInput" value="{{ default_output_dir }}" />
+                <button class="btn btn-outline-primary" type="button" id="btnBrowseOutput">
+                  <i class="bi bi-folder2-open me-1"></i>Chọn thư mục Server
+                </button>
+              </div>
             </div>
-          </div>
-          {% endif %}
+            {% endif %}
 
-          <div id="startErrorBox" class="alert alert-danger py-2 px-3 small d-none"></div>
+            <div id="startErrorBox" class="alert alert-danger py-2 px-3 small d-none"></div>
 
-          <button type="button" class="btn btn-primary btn-lg w-100 fw-semibold" id="btnStart">
-            <i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP
-          </button>
-        </div>
-      </div>
-
-      <!-- Right Column: Real-Time Progress & SSE Console Log -->
-      <div class="col-lg-5">
-        <div class="studio-card p-3 p-md-4 sticky-lg-top" style="top: 1rem;">
-          <div class="d-flex justify-content-between align-items-center mb-3">
-            <div class="card-section-title">
-              <i class="bi bi-terminal-fill text-primary"></i>
-              <span>5. Tiến trình thời gian thực (SSE)</span>
-            </div>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearLog">
-              <i class="bi bi-eraser me-1"></i>Xóa log
+            <button type="button" class="btn btn-primary btn-lg w-100 fw-semibold" id="btnStart">
+              <i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP
             </button>
           </div>
+        </div>
 
-          <!-- Progress Bar -->
-          <div class="mb-2 d-flex justify-content-between align-items-center small">
-            <span class="fw-semibold" id="progressStatusText">Sẵn sàng xử lý</span>
-            <span class="fw-bold text-primary" id="progressPercentText">0%</span>
-          </div>
-          <div class="progress mb-3" style="height: 18px; border-radius: 10px;">
-            <div class="progress-bar progress-bar-striped" id="progressBar" role="progressbar" style="width: 0%"
-              aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-          </div>
-
-          <!-- Stats pills -->
-          <div class="row g-2 mb-3 text-center">
-            <div class="col-4">
-              <div class="p-2 rounded bg-light border">
-                <div class="text-muted" style="font-size: 0.72rem;">Đã xử lý</div>
-                <div class="fw-bold" id="statProcessed">0 / 0</div>
+        <!-- Right Column: Real-Time Progress & SSE Console Log -->
+        <div class="col-lg-5">
+          <div class="studio-card p-3 p-md-4 sticky-lg-top" style="top: 1rem;">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <div class="card-section-title">
+                <i class="bi bi-terminal-fill text-primary"></i>
+                <span>5. Tiến trình thời gian thực (SSE)</span>
               </div>
-            </div>
-            <div class="col-4">
-              <div class="p-2 rounded bg-success-subtle border border-success-subtle">
-                <div class="text-success-emphasis" style="font-size: 0.72rem;">Thành công</div>
-                <div class="fw-bold text-success" id="statSuccess">0</div>
-              </div>
-            </div>
-            <div class="col-4">
-              <div class="p-2 rounded bg-danger-subtle border border-danger-subtle">
-                <div class="text-danger-emphasis" style="font-size: 0.72rem;">Lỗi</div>
-                <div class="fw-bold text-danger" id="statError">0</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Download Result Card -->
-          <div id="resultCard" class="alert alert-success p-3 mb-3 d-none">
-            <div class="fw-bold mb-1">
-              <i class="bi bi-check-circle-fill me-1"></i>Hoàn tất đóng gói ZIP!
-            </div>
-            <div class="small mb-1">
-              <strong>File:</strong> <span id="resultZipName"></span> (<span id="resultZipSize"></span>)
-            </div>
-            <div id="resultServerPathRow" class="small mb-1 text-break d-none">
-              <strong>Lưu trên Server:</strong> <code id="resultZipPath"></code>
-            </div>
-            <div id="resultClientSaveNote" class="small fw-semibold text-success-emphasis mb-2 d-none"></div>
-            <div class="small mb-2 text-muted" id="resultElapsedText"></div>
-            <div class="d-grid gap-2">
-              <button type="button" id="btnOpenZipGallery" class="btn btn-outline-primary fw-semibold">
-                <i class="bi bi-grid-3x3-gap-fill me-2"></i>Xem kiểm tra ảnh trong ZIP (trên nền màu)
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearLog">
+                <i class="bi bi-eraser me-1"></i>Xóa log
               </button>
-              <button type="button" id="btnSaveAsZip" class="btn btn-outline-success fw-semibold d-none">
-                <i class="bi bi-folder-check me-2"></i>Chọn thư mục lưu trên máy tính (Save As)
-              </button>
-              <a id="btnDownloadZip" href="#" class="btn btn-success w-100 fw-semibold">
-                <i class="bi bi-download me-2"></i>Tải file ZIP về máy
-              </a>
             </div>
-          </div>
 
-          <!-- Console Log -->
-          <div class="d-flex justify-content-between align-items-center mb-1">
-            <span class="small fw-semibold text-secondary">Console Log</span>
-            <div class="form-check form-check-inline mb-0 me-0">
-              <input class="form-check-input" type="checkbox" id="autoScrollLog" checked />
-              <label class="form-check-label small text-muted" for="autoScrollLog">Tự cuộn</label>
+            <!-- Progress Bar -->
+            <div class="mb-2 d-flex justify-content-between align-items-center small">
+              <span class="fw-semibold" id="progressStatusText">Sẵn sàng xử lý</span>
+              <span class="fw-bold text-primary" id="progressPercentText">0%</span>
             </div>
+            <div class="progress mb-3" style="height: 18px; border-radius: 10px;">
+              <div class="progress-bar progress-bar-striped" id="progressBar" role="progressbar" style="width: 0%"
+                aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+            </div>
+
+            <!-- Stats pills -->
+            <div class="row g-2 mb-3 text-center">
+              <div class="col-4">
+                <div class="p-2 rounded bg-light border">
+                  <div class="text-muted" style="font-size: 0.72rem;">Đã xử lý</div>
+                  <div class="fw-bold" id="statProcessed">0 / 0</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-2 rounded bg-success-subtle border border-success-subtle">
+                  <div class="text-success-emphasis" style="font-size: 0.72rem;">Thành công</div>
+                  <div class="fw-bold text-success" id="statSuccess">0</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-2 rounded bg-danger-subtle border border-danger-subtle">
+                  <div class="text-danger-emphasis" style="font-size: 0.72rem;">Lỗi</div>
+                  <div class="fw-bold text-danger" id="statError">0</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Download Result Card -->
+            <div id="resultCard" class="alert alert-success p-3 mb-3 d-none">
+              <div class="fw-bold mb-1">
+                <i class="bi bi-check-circle-fill me-1"></i>Hoàn tất đóng gói ZIP!
+              </div>
+              <div class="small mb-1">
+                <strong>File:</strong> <span id="resultZipName"></span> (<span id="resultZipSize"></span>)
+              </div>
+              <div id="resultServerPathRow" class="small mb-1 text-break d-none">
+                <strong>Lưu trên Server:</strong> <code id="resultZipPath"></code>
+              </div>
+              <div id="resultClientSaveNote" class="small fw-semibold text-success-emphasis mb-2 d-none"></div>
+              <div class="small mb-2 text-muted" id="resultElapsedText"></div>
+              <div class="d-grid gap-2">
+                <button type="button" id="btnOpenZipGallery" class="btn btn-outline-primary fw-semibold">
+                  <i class="bi bi-grid-3x3-gap-fill me-2"></i>Xem kiểm tra ảnh trong ZIP (trên nền màu)
+                </button>
+                <button type="button" id="btnSaveAsZip" class="btn btn-outline-success fw-semibold d-none">
+                  <i class="bi bi-folder-check me-2"></i>Chọn thư mục lưu trên máy tính (Save As)
+                </button>
+                <a id="btnDownloadZip" href="#" class="btn btn-success w-100 fw-semibold">
+                  <i class="bi bi-download me-2"></i>Tải file ZIP về máy
+                </a>
+              </div>
+            </div>
+
+            <!-- Console Log -->
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="small fw-semibold text-secondary">Console Log</span>
+              <div class="form-check form-check-inline mb-0 me-0">
+                <input class="form-check-input" type="checkbox" id="autoScrollLog" checked />
+                <label class="form-check-label small text-muted" for="autoScrollLog">Tự cuộn</label>
+              </div>
+            </div>
+            <div id="consoleLog" class="console-log"><span class="log-info">[Hệ thống] Sẵn sàng. Chọn ảnh hoặc cả thư
+                mục
+                trên máy bạn rồi bấm "Bắt đầu xử lý".</span></div>
           </div>
-          <div id="consoleLog" class="console-log"><span class="log-info">[Hệ thống] Sẵn sàng. Chọn ảnh hoặc cả thư mục
-              trên máy bạn rồi bấm "Bắt đầu xử lý".</span></div>
         </div>
       </div>
-    </div>
   </main>
 
   {% if enable_server_browse %}
@@ -1024,7 +1039,7 @@
       // ---------------------------------------------------------------------
       // Config & State
       // ---------------------------------------------------------------------
-      const ENABLE_SERVER_BROWSE = {{ 'true' if enable_server_browse else 'false' }};
+      const ENABLE_SERVER_BROWSE = document.body.dataset.serverBrowse === "true";
     const SUPPORTED_EXT_RE = /\.(jpg|jpeg|png|webp|bmp)$/i;
     const SUPPORTS_DIR_PICKER = typeof window.showDirectoryPicker === "function";
     const SUPPORTS_SAVE_PICKER = typeof window.showSaveFilePicker === "function";
@@ -1087,15 +1102,6 @@
     const widthInput = document.getElementById("widthInput");
     const heightInput = document.getElementById("heightInput");
     const keepAspect = document.getElementById("keepAspect");
-    const formatRadios = document.querySelectorAll('input[name="outputFormat"]');
-    const jpegNotice = document.getElementById("jpegNotice");
-    const pngQualityNote = document.getElementById("pngQualityNote");
-    const lossyQualityBox = document.getElementById("lossyQualityBox");
-    const webpLosslessRow = document.getElementById("webpLosslessRow");
-    const webpLosslessToggle = document.getElementById("webpLosslessToggle");
-    const qualitySliderWrap = document.getElementById("qualitySliderWrap");
-    const qualitySlider = document.getElementById("qualitySlider");
-    const qualityValue = document.getElementById("qualityValue");
     const sharpenSelect = document.getElementById("sharpenSelect");
     const autoEnhanceToggle = document.getElementById("autoEnhanceToggle");
 
@@ -1103,7 +1109,11 @@
     const bgSettingsPanel = document.getElementById("bgSettingsPanel");
     const bgModeRadios = document.querySelectorAll('input[name="bgMode"]');
     const modeGlobalCard = document.getElementById("modeGlobalCard");
-    const modeEdgeCard = document.getElementById("modeEdgeCard");
+    const modeAiCard = document.getElementById("modeAiCard");
+    const aiBgParamsBox = document.getElementById("aiBgParamsBox");
+    const aiModelSelect = document.getElementById("aiModelSelect");
+    const aiModelDesc = document.getElementById("aiModelDesc");
+    const offlineBgParamsBox = document.getElementById("offlineBgParamsBox");
     const toleranceSlider = document.getElementById("toleranceSlider");
     const toleranceValue = document.getElementById("toleranceValue");
     const smoothEdgesToggle = document.getElementById("smoothEdgesToggle");
@@ -1202,11 +1212,6 @@
     function formatDuration(ms) {
       if (ms < 1000) return `${ms} ms`;
       return `${(ms / 1000).toFixed(2)} giây`;
-    }
-
-    function getSelectedFormat() {
-      const checked = document.querySelector('input[name="outputFormat"]:checked');
-      return checked ? checked.value : "PNG";
     }
 
     function getSelectedBgMode() {
@@ -1494,31 +1499,19 @@
     // Format & Background Removal UI Sync
     // ---------------------------------------------------------------------
     function syncBgUI() {
-      const fmt = getSelectedFormat();
-      const isJpeg = fmt === "JPEG";
-      const isWebp = fmt === "WEBP";
-      const isPng = fmt === "PNG";
-
-      if (isJpeg) {
-        jpegNotice.classList.remove("d-none");
-        removeBgToggle.checked = false;
-        removeBgToggle.disabled = true;
-      } else {
-        jpegNotice.classList.add("d-none");
-        removeBgToggle.disabled = false;
-      }
-
-      pngQualityNote.classList.toggle("d-none", !isPng);
-      lossyQualityBox.classList.toggle("d-none", isPng);
-      webpLosslessRow.classList.toggle("d-none", !isWebp);
-      qualitySliderWrap.classList.toggle("disabled-section", isWebp && webpLosslessToggle.checked);
-
-      const bgEnabled = !isJpeg && removeBgToggle.checked;
+      const bgEnabled = removeBgToggle.checked;
       bgSettingsPanel.classList.toggle("disabled-section", !bgEnabled);
 
       const mode = getSelectedBgMode();
       modeGlobalCard.classList.toggle("active", mode === "global");
-      modeEdgeCard.classList.toggle("active", mode === "edge");
+      modeAiCard.classList.toggle("active", mode === "ai");
+
+      offlineBgParamsBox.classList.toggle("d-none", mode === "ai");
+      if (aiBgParamsBox) aiBgParamsBox.classList.toggle("d-none", mode !== "ai");
+      if (aiModelSelect && aiModelDesc) {
+        const selOpt = aiModelSelect.options[aiModelSelect.selectedIndex];
+        aiModelDesc.textContent = selOpt ? (selOpt.dataset.desc || "") : "";
+      }
 
       smoothRadiusSlider.disabled = !smoothEdgesToggle.checked;
     }
@@ -1529,15 +1522,12 @@
       }
     }
 
-    formatRadios.forEach((r) => r.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); }));
     removeBgToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
     bgModeRadios.forEach((r) => r.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); }));
+    if (aiModelSelect) {
+      aiModelSelect.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(150); });
+    }
     smoothEdgesToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
-    webpLosslessToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(150); });
-    qualitySlider.addEventListener("input", () => {
-      qualityValue.textContent = qualitySlider.value;
-      onProcessingOptionChanged(220);
-    });
     sharpenSelect.addEventListener("change", () => onProcessingOptionChanged(120));
     autoEnhanceToggle.addEventListener("change", () => onProcessingOptionChanged(120));
     widthInput.addEventListener("change", () => onProcessingOptionChanged(250));
@@ -1641,18 +1631,16 @@
     }
 
     function buildCurrentOptionsObject() {
-      const outputFormat = getSelectedFormat();
       return {
         width: widthInput.value.trim(),
         height: heightInput.value.trim(),
         keep_aspect: keepAspect.checked,
-        output_format: outputFormat,
-        quality: qualitySlider.value,
-        webp_lossless: outputFormat === "WEBP" && webpLosslessToggle.checked,
+        output_format: "PNG",
         sharpen: sharpenSelect.value,
         auto_enhance: autoEnhanceToggle.checked,
-        remove_bg: outputFormat !== "JPEG" && removeBgToggle.checked,
+        remove_bg: removeBgToggle.checked,
         bg_mode: getSelectedBgMode(),
+        ai_model: aiModelSelect ? aiModelSelect.value : "isnet-general-use",
         tolerance: toleranceSlider.value,
         smooth_edges: smoothEdgesToggle.checked,
         smooth_radius: smoothRadiusSlider.value,
@@ -1870,11 +1858,10 @@
       if (galleryPage < galleryTotalPages) loadZipGallery(galleryPage + 1);
     });
 
-    {% if enable_server_browse %}
     // ---------------------------------------------------------------------
-    // Optional Server Folder & Modal (Only rendered if ENABLE_SERVER_BROWSE)
+    // Optional Server Folder & Modal (Only active if ENABLE_SERVER_BROWSE)
     // ---------------------------------------------------------------------
-    {
+    if (ENABLE_SERVER_BROWSE) {
       const btnBrowseSource = document.getElementById("btnBrowseSource");
       const btnRescanSource = document.getElementById("btnRescanSource");
       const folderScanStatus = document.getElementById("folderScanStatus");
@@ -2079,7 +2066,6 @@
         }
       });
     }
-    {% endif %}
 
     // ---------------------------------------------------------------------
     // Processing, Upload Progress & SSE Streaming
@@ -2363,7 +2349,7 @@
     });
 
     refreshPreviewSampleOptions();
-    }) ();
+}) ();
   </script>
 </body>
 
