@@ -58,10 +58,10 @@ except ValueError:
 MAX_WORKERS = _env_workers if _env_workers > 0 else min(os.cpu_count() or 4, 8)
 
 try:
-    _env_ai_workers = int(os.environ.get("AI_MAX_WORKERS", "0"))
+    _env_ai_workers = int(os.environ.get("AI_MAX_WORKERS", "1"))
 except ValueError:
-    _env_ai_workers = 0
-AI_MAX_WORKERS = _env_ai_workers if _env_ai_workers > 0 else min(MAX_WORKERS, 2)
+    _env_ai_workers = 1
+AI_MAX_WORKERS = max(1, _env_ai_workers)
 
 try:
     _env_max_jobs = int(os.environ.get("MAX_CONCURRENT_JOBS", "3"))
@@ -1266,6 +1266,78 @@ def health():
 def api_ai_status():
     """Return readiness of the optional offline ONNX AI background removal hook."""
     return jsonify(get_ai_bg_status())
+
+
+@app.route("/api/ai-warmup", methods=["POST"])
+def api_ai_warmup():
+    """Pre-load (or download once) the selected rembg ONNX model before streaming per-image requests."""
+    t0 = time.perf_counter()
+    payload = request.get_json(silent=True) or {}
+    model_id = validate_ai_model(payload.get("ai_model"))
+    try:
+        ensure_ai_session_ready(model_id)
+        elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+        return jsonify({"status": "ok", "ai_model": model_id, "ms": elapsed_ms})
+    except AIBackgroundNotReadyError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Không thể nạp model AI '{model_id}': {exc}"}), 500
+
+
+@app.route("/api/process/one", methods=["POST"])
+def api_process_one():
+    """
+    Stateless single-image processor (zero server disk I/O, zero SSE):
+    Accepts 1 uploaded image, runs the full high-fidelity `process_pil_image` pipeline in RAM,
+    and streams back lossless PNG bytes directly to the browser for live viewing & client-side ZIP.
+    """
+    t0 = time.perf_counter()
+    file_storage = request.files.get("file")
+    if not file_storage or not file_storage.filename:
+        return jsonify({"error": "Không có file ảnh đầu vào."}), 400
+
+    raw_bytes = file_storage.read()
+    if not raw_bytes:
+        return jsonify({"error": "File ảnh bị rỗng."}), 400
+
+    options = extract_processing_options(request.form)
+    if options["remove_bg"] and options["bg_mode"] == "ai":
+        ai_status = get_ai_bg_status()
+        if not ai_status["available"]:
+            return jsonify({"error": ai_status["message"]}), 400
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as opened:
+            icc_profile = opened.info.get("icc_profile")
+            dpi = opened.info.get("dpi")
+            orig_img = ImageOps.exif_transpose(opened)
+            orig_img.load()
+        del raw_bytes
+
+        processed_img, encoded_bytes = process_pil_image(
+            orig_img, options, icc_profile=icc_profile, dpi=dpi
+        )
+        out_w, out_h = processed_img.size
+        has_transparency, transparent_percent = compute_transparency_stats(processed_img)
+        del processed_img
+
+        elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
+        return Response(
+            encoded_bytes,
+            mimetype="image/png",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Out-Width": str(out_w),
+                "X-Out-Height": str(out_h),
+                "X-Process-Ms": str(elapsed_ms),
+                "X-Has-Transparency": "1" if has_transparency else "0",
+                "X-Transparent-Percent": str(transparent_percent),
+            },
+        )
+    except AIBackgroundNotReadyError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": f"Không thể xử lý ảnh: {exc}"}), 400
 
 
 @app.route("/")

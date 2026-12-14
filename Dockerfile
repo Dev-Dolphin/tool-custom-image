@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     U2NET_HOME=/app/models \
     REMBG_MODEL=isnet-general-use \
     AI_ALLOW_DOWNLOAD=true \
-    AI_MAX_WORKERS=2
+    AI_MAX_WORKERS=1
 
 # libgomp1 (OpenMP) is required by onnxruntime / rembg on python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

@@ -79,6 +79,12 @@ _MAX_CACHED_SESSIONS = 2
 _SESSION_LOCK = threading.Lock()
 _SESSION_CACHE: "OrderedDict[str, Any]" = OrderedDict()
 
+try:
+    _env_ai_conc = int(os.environ.get("AI_MAX_WORKERS", "1"))
+except ValueError:
+    _env_ai_conc = 1
+_AI_INFERENCE_SEMAPHORE = threading.Semaphore(max(1, _env_ai_conc))
+
 
 class AIBackgroundNotReadyError(RuntimeError):
     """Raised when bg_mode='ai' is requested while rembg or model files are unavailable."""
@@ -229,12 +235,14 @@ def predict_ai_alpha(img: Image.Image, model_name: Optional[str] = None) -> np.n
     """
     Predict soft foreground alpha mask (float32 in [0.0, 1.0], shape (H, W)) using rembg.
     Returns only the soft mask so `app.py` can apply fast Color Guided Filter + Color Decontamination.
+    Protected by _AI_INFERENCE_SEMAPHORE so concurrent LAN users never OOM Docker.
     """
     session = ensure_ai_session_ready(model_name)
     from rembg import remove as rembg_remove
 
     rgb_img = img.convert("RGB")
-    mask_img = rembg_remove(rgb_img, session=session, only_mask=True)
+    with _AI_INFERENCE_SEMAPHORE:
+        mask_img = rembg_remove(rgb_img, session=session, only_mask=True)
     if mask_img.mode != "L":
         mask_img = mask_img.convert("L")
 

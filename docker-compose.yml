@@ -17,8 +17,8 @@ services:
       - REMBG_MODEL=isnet-general-use
       # Đặt false nếu triển khai lên server công ty hoàn toàn không có Internet (đã chép sẵn .onnx vào ./models):
       - AI_ALLOW_DOWNLOAD=true
-      # Số luồng xử lý song song cho chế độ AI (khuyên dùng 1-2 trên CPU để tránh tranh tài nguyên):
-      - AI_MAX_WORKERS=2
+      # Số luồng xử lý song song cho chế độ AI (mặc định 1 trên CPU vì ONNX đã tự đa nhân bên trong, giúp giảm 50% RAM):
+      - AI_MAX_WORKERS=1
       # Để trống hoặc chỉnh số luồng CPU xử lý ảnh song song cho chế độ Offline nhanh (mặc định min(cpu_count, 8)):
       # - MAX_WORKERS=8
       # Giới hạn số job xử lý ảnh chạy đồng thời giữa nhiều user LAN (mặc định 3):

@@ -780,16 +780,14 @@
             <!-- Info note for HTTP LAN / browsers without Directory Picker -->
             <div id="clientSaveFallbackInfo" class="alert alert-light border py-2 px-3 small mb-3 d-none">
               <i class="bi bi-download text-primary me-1"></i>
-              File ZIP sau khi xử lý sẽ được tải trực tiếp về máy tính / điện thoại của bạn.
-              {% if zip_ttl_minutes > 0 %}
-              <span class="text-muted">(File tạm trên máy chủ tự dọn sau {{ zip_ttl_minutes }} phút.)</span>
-              {% endif %}
+              Ảnh xử lý xong hiện ngay để bạn xem kiểm tra; khi tải, trình duyệt tự đóng gói thành file ZIP ngay trên
+              máy bạn (không lưu ảnh/ZIP trên máy chủ).
             </div>
 
             <div class="form-check mb-3">
-              <input class="form-check-input" type="checkbox" id="autoDownloadZip" checked />
+              <input class="form-check-input" type="checkbox" id="autoDownloadZip" />
               <label class="form-check-label small" for="autoDownloadZip">
-                Tự động lưu / tải file ZIP về máy ngay khi xử lý xong
+                Tự động đóng gói &amp; tải file ZIP ngay khi xử lý xong (bỏ chọn để xem duyệt ảnh trước khi tải)
               </label>
             </div>
 
@@ -812,19 +810,25 @@
 
             <div id="startErrorBox" class="alert alert-danger py-2 px-3 small d-none"></div>
 
-            <button type="button" class="btn btn-primary btn-lg w-100 fw-semibold" id="btnStart">
-              <i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP
-            </button>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn btn-primary btn-lg flex-grow-1 fw-semibold" id="btnStart">
+                <i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý ảnh
+              </button>
+              <button type="button" class="btn btn-outline-danger btn-lg fw-semibold d-none" id="btnStop"
+                title="Dừng xử lý (vẫn giữ các ảnh đã hoàn thành để xem và tải)">
+                <i class="bi bi-stop-circle-fill me-1"></i>Dừng
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Right Column: Real-Time Progress & SSE Console Log -->
+        <!-- Right Column: Real-Time Progress & Console Log -->
         <div class="col-lg-5">
           <div class="studio-card p-3 p-md-4 sticky-lg-top" style="top: 1rem;">
             <div class="d-flex justify-content-between align-items-center mb-3">
               <div class="card-section-title">
                 <i class="bi bi-terminal-fill text-primary"></i>
-                <span>5. Tiến trình thời gian thực (SSE)</span>
+                <span>5. Tiến trình xử lý &amp; Nhật ký</span>
               </div>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearLog">
                 <i class="bi bi-eraser me-1"></i>Xóa log
@@ -866,10 +870,10 @@
             <!-- Download Result Card -->
             <div id="resultCard" class="alert alert-success p-3 mb-3 d-none">
               <div class="fw-bold mb-1">
-                <i class="bi bi-check-circle-fill me-1"></i>Hoàn tất đóng gói ZIP!
+                <i class="bi bi-check-circle-fill me-1"></i><span id="resultCardTitle">Hoàn tất xử lý ảnh!</span>
               </div>
               <div class="small mb-1">
-                <strong>File:</strong> <span id="resultZipName"></span> (<span id="resultZipSize"></span>)
+                <strong>File ZIP:</strong> <span id="resultZipName"></span> (<span id="resultZipSize"></span>)
               </div>
               <div id="resultServerPathRow" class="small mb-1 text-break d-none">
                 <strong>Lưu trên Server:</strong> <code id="resultZipPath"></code>
@@ -878,13 +882,13 @@
               <div class="small mb-2 text-muted" id="resultElapsedText"></div>
               <div class="d-grid gap-2">
                 <button type="button" id="btnOpenZipGallery" class="btn btn-outline-primary fw-semibold">
-                  <i class="bi bi-grid-3x3-gap-fill me-2"></i>Xem kiểm tra ảnh trong ZIP (trên nền màu)
+                  <i class="bi bi-grid-3x3-gap-fill me-2"></i>Xem kiểm tra ảnh kết quả (trên nền màu)
                 </button>
                 <button type="button" id="btnSaveAsZip" class="btn btn-outline-success fw-semibold d-none">
-                  <i class="bi bi-folder-check me-2"></i>Chọn thư mục lưu trên máy tính (Save As)
+                  <i class="bi bi-folder-check me-2"></i>Đóng gói &amp; Lưu ZIP vào thư mục (Save As)
                 </button>
                 <a id="btnDownloadZip" href="#" class="btn btn-success w-100 fw-semibold">
-                  <i class="bi bi-download me-2"></i>Tải file ZIP về máy
+                  <i class="bi bi-file-earmark-zip-fill me-2"></i>Đóng gói &amp; Tải file ZIP về máy
                 </a>
               </div>
             </div>
@@ -898,10 +902,54 @@
               </div>
             </div>
             <div id="consoleLog" class="console-log"><span class="log-info">[Hệ thống] Sẵn sàng. Chọn ảnh hoặc cả thư
-                mục
-                trên máy bạn rồi bấm "Bắt đầu xử lý".</span></div>
+                mục trên máy bạn rồi bấm "Bắt đầu xử lý ảnh".</span></div>
           </div>
         </div>
+      </div>
+
+      <!-- 6. Live Result View & Client-Side ZIP Packager -->
+      <div id="liveResultSection" class="studio-card p-3 p-md-4 mt-4 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <div class="card-section-title">
+              <i class="bi bi-grid-3x3-gap-fill text-primary"></i>
+              <span>6. Xem kiểm tra ảnh kết quả &amp; Đóng gói ZIP tại máy bạn</span>
+            </div>
+            <div class="small text-muted mt-1" id="liveSelectedSummary">Chưa có ảnh nào</div>
+          </div>
+
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="d-flex align-items-center gap-1 me-1" title="Đổi màu nền kiểm tra viền ảnh">
+              <span class="small text-muted me-1">Nền soi:</span>
+              <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
+                title="Caro tối"></button>
+              <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light"
+                title="Caro sáng"></button>
+              <button type="button" class="swatch-btn bg-solid-black" data-bg="bg-solid-black"
+                title="Đen tuyền"></button>
+              <button type="button" class="swatch-btn bg-solid-green" data-bg="bg-solid-green"
+                title="Xanh lá Chroma"></button>
+              <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
+                title="Xanh dương"></button>
+              <button type="button" class="swatch-btn bg-solid-magenta" data-bg="bg-solid-magenta"
+                title="Hồng đậm"></button>
+            </div>
+
+            <div class="btn-group btn-group-sm">
+              <button type="button" class="btn btn-outline-secondary" id="btnLiveSelectAll">Chọn hết</button>
+              <button type="button" class="btn btn-outline-secondary" id="btnLiveDeselectAll">Bỏ chọn</button>
+            </div>
+
+            <button type="button" class="btn btn-sm btn-outline-success fw-semibold d-none" id="btnLiveSaveAsZip">
+              <i class="bi bi-folder-check me-1"></i>Lưu ZIP (Save As)
+            </button>
+            <button type="button" class="btn btn-sm btn-success fw-semibold" id="btnLiveDownloadZip" disabled>
+              <i class="bi bi-file-earmark-zip-fill me-1"></i>Đóng gói &amp; Tải ZIP
+            </button>
+          </div>
+        </div>
+
+        <div id="liveResultGrid" class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-5 g-3"></div>
       </div>
   </main>
 
@@ -1053,8 +1101,10 @@
 
     let clientSaveDirHandle = null;  // File System Access API DirectoryHandle on user's PC
     let activeEventSource = null;
+    let batchAbortController = null;
     let isProcessing = false;
-    let lastCompletedJob = null;     // { job_id, zip_filename, download_url }
+    let lastCompletedJob = null;     // { mode: "client"|"server", job_id?, zip_filename, download_url? }
+    let clientProcessedItems = [];   // [{ id, file, srcName, outName, blob, objectUrl, width, height, size, ms, selected }]
 
     // Preview & Backdrop state
     const BACKDROP_CLASSES = [
@@ -1129,6 +1179,7 @@
     const autoDownloadZip = document.getElementById("autoDownloadZip");
     const startErrorBox = document.getElementById("startErrorBox");
     const btnStart = document.getElementById("btnStart");
+    const btnStop = document.getElementById("btnStop");
 
     const progressBar = document.getElementById("progressBar");
     const progressStatusText = document.getElementById("progressStatusText");
@@ -1137,6 +1188,7 @@
     const statSuccess = document.getElementById("statSuccess");
     const statError = document.getElementById("statError");
     const resultCard = document.getElementById("resultCard");
+    const resultCardTitle = document.getElementById("resultCardTitle");
     const resultZipName = document.getElementById("resultZipName");
     const resultZipSize = document.getElementById("resultZipSize");
     const resultServerPathRow = document.getElementById("resultServerPathRow");
@@ -1149,6 +1201,15 @@
     const consoleLog = document.getElementById("consoleLog");
     const autoScrollLog = document.getElementById("autoScrollLog");
     const btnClearLog = document.getElementById("btnClearLog");
+
+    // Live Result View & Client-Side ZIP DOM
+    const liveResultSection = document.getElementById("liveResultSection");
+    const liveResultGrid = document.getElementById("liveResultGrid");
+    const liveSelectedSummary = document.getElementById("liveSelectedSummary");
+    const btnLiveSelectAll = document.getElementById("btnLiveSelectAll");
+    const btnLiveDeselectAll = document.getElementById("btnLiveDeselectAll");
+    const btnLiveSaveAsZip = document.getElementById("btnLiveSaveAsZip");
+    const btnLiveDownloadZip = document.getElementById("btnLiveDownloadZip");
 
     // Preview DOM
     const autoPreviewToggle = document.getElementById("autoPreviewToggle");
@@ -1192,6 +1253,7 @@
     }
     if (SUPPORTS_SAVE_PICKER) {
       btnSaveAsZip.classList.remove("d-none");
+      btnLiveSaveAsZip.classList.remove("d-none");
     }
 
     // ---------------------------------------------------------------------
@@ -1481,6 +1543,10 @@
 
     btnSaveAsZip.addEventListener("click", async () => {
       if (!lastCompletedJob || !SUPPORTS_SAVE_PICKER) return;
+      if (lastCompletedJob.mode === "client") {
+        await downloadClientZip(true);
+        return;
+      }
       try {
         const savedName = await saveZipWithPicker(
           lastCompletedJob.download_url,
@@ -1494,6 +1560,417 @@
         }
       }
     });
+
+    btnDownloadZip.addEventListener("click", async (e) => {
+      if (lastCompletedJob && lastCompletedJob.mode === "client") {
+        e.preventDefault();
+        await downloadClientZip(false);
+      }
+    });
+
+    // ---------------------------------------------------------------------
+    // Pure-JS Offline ZIP_STORED Builder (Zero CDN, UTF-8 Filenames)
+    // ---------------------------------------------------------------------
+    const CRC32_TABLE = (() => {
+      const table = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        table[i] = c >>> 0;
+      }
+      return table;
+    })();
+
+    function computeCrc32(bytes) {
+      let crc = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    function getDosDateTime(date = new Date()) {
+      const year = Math.max(1980, Math.min(2107, date.getFullYear()));
+      const dosTime =
+        ((date.getHours() & 0x1f) << 11) |
+        ((date.getMinutes() & 0x3f) << 5) |
+        ((date.getSeconds() >> 1) & 0x1f);
+      const dosDate =
+        (((year - 1980) & 0x7f) << 9) |
+        (((date.getMonth() + 1) & 0x0f) << 5) |
+        (date.getDate() & 0x1f);
+      return { dosTime, dosDate };
+    }
+
+    async function buildStoredZipBlob(items) {
+      const encoder = new TextEncoder();
+      const { dosTime, dosDate } = getDosDateTime();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      let centralSize = 0;
+
+      for (const item of items) {
+        const nameBytes = encoder.encode(item.outName);
+        const dataBytes = new Uint8Array(await item.blob.arrayBuffer());
+        const crc = computeCrc32(dataBytes);
+        const size = dataBytes.byteLength;
+
+        const localHeader = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(localHeader.buffer);
+        lv.setUint32(0, 0x04034b50, true); // Local file header signature
+        lv.setUint16(4, 20, true);         // Version needed (2.0)
+        lv.setUint16(6, 0x0800, true);     // UTF-8 filename flag
+        lv.setUint16(8, 0, true);          // Method: 0 (ZIP_STORED)
+        lv.setUint16(10, dosTime, true);
+        lv.setUint16(12, dosDate, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, size, true);
+        lv.setUint32(22, size, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localHeader.set(nameBytes, 30);
+
+        const centralHeader = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(centralHeader.buffer);
+        cv.setUint32(0, 0x02014b50, true); // Central directory signature
+        cv.setUint16(4, 20, true);         // Version made by
+        cv.setUint16(6, 20, true);         // Version needed
+        cv.setUint16(8, 0x0800, true);     // UTF-8 filename flag
+        cv.setUint16(10, 0, true);         // Method: 0 (ZIP_STORED)
+        cv.setUint16(12, dosTime, true);
+        cv.setUint16(14, dosDate, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, size, true);
+        cv.setUint32(24, size, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        centralHeader.set(nameBytes, 46);
+
+        localParts.push(localHeader, dataBytes);
+        centralParts.push(centralHeader);
+        offset += localHeader.byteLength + size;
+        centralSize += centralHeader.byteLength;
+      }
+
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);   // End of central directory signature
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, items.length, true);
+      ev.setUint16(10, items.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...centralParts, eocd], { type: "application/zip" });
+    }
+
+    function normalizeClientZipFilename(raw) {
+      let clean = (raw || "").trim();
+      if (clean.toLowerCase().endsWith(".zip")) {
+        clean = clean.slice(0, -4);
+      }
+      clean = clean.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim().replace(/^\.+|\.+$/g, "");
+      if (!clean) {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        clean = `processed_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      }
+      return `${clean}.zip`;
+    }
+
+    function allocateUniquePngNames(files) {
+      const used = new Set();
+      return files.map((file) => {
+        const base = (file.name || "image").replace(/^.*[\\/]/, "");
+        const dotIdx = base.lastIndexOf(".");
+        const rawStem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+        const stem =
+          rawStem.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim().replace(/^\.+|\.+$/g, "") || "image";
+        let candidate = `${stem}.png`;
+        if (used.has(candidate.toLowerCase())) {
+          let i = 1;
+          while (used.has(`${stem}_${i}.png`.toLowerCase())) i++;
+          candidate = `${stem}_${i}.png`;
+        }
+        used.add(candidate.toLowerCase());
+        return candidate;
+      });
+    }
+
+    function clearClientResults() {
+      clientProcessedItems.forEach((item) => {
+        if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+      });
+      clientProcessedItems = [];
+      liveResultGrid.innerHTML = "";
+      liveResultSection.classList.add("d-none");
+      updateLiveSelectionSummary();
+    }
+
+    function updateLiveSelectionSummary() {
+      const total = clientProcessedItems.length;
+      const selected = clientProcessedItems.filter((i) => i.selected);
+      const selBytes = selected.reduce((acc, i) => acc + (i.size || 0), 0);
+
+      if (total === 0) {
+        liveSelectedSummary.textContent = "Chưa có ảnh nào";
+        btnLiveDownloadZip.disabled = true;
+        btnLiveSaveAsZip.disabled = true;
+        btnLiveDownloadZip.innerHTML = '<i class="bi bi-file-earmark-zip-fill me-1"></i>Đóng gói &amp; Tải ZIP';
+        return;
+      }
+
+      liveSelectedSummary.textContent =
+        `Đã chọn ${selected.length} / ${total} ảnh để đóng gói ZIP • Tổng dung lượng ước tính: ${formatBytes(selBytes)}`;
+      btnLiveDownloadZip.disabled = selected.length === 0;
+      btnLiveSaveAsZip.disabled = selected.length === 0;
+      btnLiveDownloadZip.innerHTML =
+        `<i class="bi bi-file-earmark-zip-fill me-1"></i>Đóng gói &amp; Tải ZIP (${selected.length})`;
+
+      if (lastCompletedJob && lastCompletedJob.mode === "client") {
+        resultZipSize.textContent = `${selected.length} ảnh • ${formatBytes(selBytes)}`;
+      }
+    }
+
+    async function processOneFileRequest(file, options, signal) {
+      const fd = new FormData();
+      Object.entries(options).forEach(([k, v]) => fd.append(k, String(v)));
+      fd.append("file", file, file.name);
+
+      const res = await fetch("/api/process/one", {
+        method: "POST",
+        body: fd,
+        signal,
+      });
+      if (!res.ok) {
+        let msg = `Lỗi HTTP ${res.status}`;
+        try {
+          const errData = await res.json();
+          if (errData && errData.error) msg = errData.error;
+        } catch {
+          // ignore JSON parse failure
+        }
+        throw new Error(msg);
+      }
+
+      const blob = await res.blob();
+      return {
+        blob,
+        width: parseInt(res.headers.get("X-Out-Width") || "0", 10),
+        height: parseInt(res.headers.get("X-Out-Height") || "0", 10),
+        ms: parseInt(res.headers.get("X-Process-Ms") || "0", 10),
+        size: blob.size,
+      };
+    }
+
+    function renderLiveResultCard(item) {
+      const col = document.createElement("div");
+      col.className = "col";
+
+      const card = document.createElement("div");
+      card.className = "card h-100 shadow-sm border";
+
+      const topBar = document.createElement("div");
+      topBar.className = "d-flex justify-content-between align-items-center px-2 py-1 bg-light border-bottom";
+
+      const checkWrap = document.createElement("label");
+      checkWrap.className = "form-check mb-0 d-flex align-items-center gap-1 small";
+      checkWrap.style.cursor = "pointer";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "form-check-input mt-0";
+      cb.checked = item.selected;
+      const cbText = document.createElement("span");
+      cbText.style.fontSize = "0.74rem";
+      cbText.textContent = "Đưa vào ZIP";
+      checkWrap.appendChild(cb);
+      checkWrap.appendChild(cbText);
+
+      const actionBtns = document.createElement("div");
+      actionBtns.className = "d-flex gap-1";
+
+      const btnReprocess = document.createElement("button");
+      btnReprocess.type = "button";
+      btnReprocess.className = "btn btn-sm btn-outline-secondary py-0 px-1";
+      btnReprocess.title = "Xử lý lại ảnh này theo cài đặt hiện tại";
+      btnReprocess.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+
+      const btnSingleDl = document.createElement("button");
+      btnSingleDl.type = "button";
+      btnSingleDl.className = "btn btn-sm btn-outline-primary py-0 px-1";
+      btnSingleDl.title = "Tải riêng ảnh PNG này";
+      btnSingleDl.innerHTML = '<i class="bi bi-download"></i>';
+
+      actionBtns.appendChild(btnReprocess);
+      actionBtns.appendChild(btnSingleDl);
+      topBar.appendChild(checkWrap);
+      topBar.appendChild(actionBtns);
+
+      const stage = document.createElement("div");
+      stage.className = `gallery-thumb-stage ${currentBackdrop}`;
+      const img = document.createElement("img");
+      img.src = item.objectUrl;
+      img.alt = item.outName;
+      stage.appendChild(img);
+      stage.addEventListener("click", () => {
+        openLightbox(
+          item.objectUrl,
+          `${item.outName} (${item.width}×${item.height} • ${formatBytes(item.size)})`
+        );
+      });
+
+      const body = document.createElement("div");
+      body.className = "card-body p-2 bg-white rounded-bottom";
+      const title = document.createElement("div");
+      title.className = "small fw-semibold text-truncate";
+      title.title = item.outName;
+      title.textContent = item.outName;
+      const meta = document.createElement("div");
+      meta.className = "text-muted";
+      meta.style.fontSize = "0.72rem";
+      meta.textContent = `${item.width}×${item.height} • ${formatBytes(item.size)} • ${item.ms} ms`;
+
+      cb.addEventListener("change", () => {
+        item.selected = cb.checked;
+        card.classList.toggle("opacity-50", !item.selected);
+        updateLiveSelectionSummary();
+      });
+
+      btnSingleDl.addEventListener("click", () => {
+        triggerBrowserDownload(item.objectUrl, item.outName);
+      });
+
+      btnReprocess.addEventListener("click", async () => {
+        if (isProcessing) return;
+        btnReprocess.disabled = true;
+        btnReprocess.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        try {
+          const opts = buildCurrentOptionsObject();
+          const res = await processOneFileRequest(item.file, opts);
+          if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+          item.blob = res.blob;
+          item.objectUrl = URL.createObjectURL(res.blob);
+          item.width = res.width;
+          item.height = res.height;
+          item.size = res.size;
+          item.ms = res.ms;
+          img.src = item.objectUrl;
+          meta.textContent = `${item.width}×${item.height} • ${formatBytes(item.size)} • ${item.ms} ms`;
+          updateLiveSelectionSummary();
+          appendLog(`[Xử lý lại] ✔ ${item.outName} (${item.ms} ms)`, "log-ok");
+        } catch (err) {
+          appendLog(`[Xử lý lại] ✖ ${item.outName} — ${err.message}`, "log-err");
+        } finally {
+          btnReprocess.disabled = false;
+          btnReprocess.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
+        }
+      });
+
+      item._checkbox = cb;
+      item._card = card;
+
+      body.appendChild(title);
+      body.appendChild(meta);
+      card.appendChild(topBar);
+      card.appendChild(stage);
+      card.appendChild(body);
+      col.appendChild(card);
+      liveResultGrid.appendChild(col);
+    }
+
+    async function downloadClientZip(useSavePicker = false) {
+      const selected = clientProcessedItems.filter((i) => i.selected);
+      if (selected.length === 0) {
+        showStartError("Vui lòng chọn ít nhất 1 ảnh trong lưới kết quả để đóng gói ZIP.");
+        return;
+      }
+
+      const zipFilename = normalizeClientZipFilename(zipNameInput.value);
+      const t0 = performance.now();
+      btnLiveDownloadZip.disabled = true;
+      btnLiveSaveAsZip.disabled = true;
+      btnLiveDownloadZip.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang đóng gói ZIP...';
+
+      try {
+        const zipBlob = await buildStoredZipBlob(selected);
+        const packMs = Math.round(performance.now() - t0);
+
+        if (useSavePicker && SUPPORTS_SAVE_PICKER) {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: zipFilename,
+            types: [{ description: "ZIP Archive", accept: { "application/zip": [".zip"] } }],
+          });
+          const writable = await handle.createWritable();
+          await writable.write(zipBlob);
+          await writable.close();
+          resultClientSaveNote.textContent =
+            `✔ Đã đóng gói ${selected.length} ảnh (${formatBytes(zipBlob.size)}) và lưu thành "${handle.name}" (${packMs} ms).`;
+          resultClientSaveNote.classList.remove("d-none");
+          appendLog(`[Đóng gói ZIP] ✔ Đã lưu "${handle.name}" (${formatBytes(zipBlob.size)}) tại máy bạn.`, "log-ok");
+        } else if (clientSaveDirHandle) {
+          const fileHandle = await clientSaveDirHandle.getFileHandle(zipFilename, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(zipBlob);
+          await writable.close();
+          resultClientSaveNote.textContent =
+            `✔ Đã đóng gói ${selected.length} ảnh (${formatBytes(zipBlob.size)}) vào thư mục "${clientSaveDirHandle.name}/${zipFilename}" (${packMs} ms).`;
+          resultClientSaveNote.classList.remove("d-none");
+          appendLog(
+            `[Đóng gói ZIP] ✔ Đã ghi thẳng vào "${clientSaveDirHandle.name}/${zipFilename}" (${formatBytes(zipBlob.size)}).`,
+            "log-ok"
+          );
+        } else {
+          const zipUrl = URL.createObjectURL(zipBlob);
+          triggerBrowserDownload(zipUrl, zipFilename);
+          setTimeout(() => URL.revokeObjectURL(zipUrl), 60000);
+          resultClientSaveNote.textContent =
+            `✔ Đã đóng gói ${selected.length} ảnh (${formatBytes(zipBlob.size)}) trong ${packMs} ms và tải về "${zipFilename}".`;
+          resultClientSaveNote.classList.remove("d-none");
+          appendLog(
+            `[Đóng gói ZIP] ✔ Đã đóng gói & tải "${zipFilename}" (${formatBytes(zipBlob.size)}) ngay trên trình duyệt (${packMs} ms).`,
+            "log-ok"
+          );
+        }
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          appendLog(`[Lỗi đóng gói ZIP] ${err.message}`, "log-err");
+          showStartError(`Không thể đóng gói/lưu ZIP: ${err.message}`);
+        }
+      } finally {
+        updateLiveSelectionSummary();
+      }
+    }
+
+    btnLiveSelectAll.addEventListener("click", () => {
+      clientProcessedItems.forEach((item) => {
+        item.selected = true;
+        if (item._checkbox) item._checkbox.checked = true;
+        if (item._card) item._card.classList.remove("opacity-50");
+      });
+      updateLiveSelectionSummary();
+    });
+
+    btnLiveDeselectAll.addEventListener("click", () => {
+      clientProcessedItems.forEach((item) => {
+        item.selected = false;
+        if (item._checkbox) item._checkbox.checked = false;
+        if (item._card) item._card.classList.add("opacity-50");
+      });
+      updateLiveSelectionSummary();
+    });
+
+    btnLiveDownloadZip.addEventListener("click", () => downloadClientZip(false));
+    btnLiveSaveAsZip.addEventListener("click", () => downloadClientZip(true));
 
     // ---------------------------------------------------------------------
     // Format & Background Removal UI Sync
@@ -1848,6 +2325,10 @@
 
     btnOpenZipGallery.addEventListener("click", () => {
       if (!lastCompletedJob) return;
+      if (lastCompletedJob.mode === "client") {
+        liveResultSection.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
       zipGalleryModal.show();
       loadZipGallery(1);
     });
@@ -2073,16 +2554,27 @@
     function setProcessingState(running) {
       isProcessing = running;
       btnStart.disabled = running;
+      btnStop.classList.toggle("d-none", !running);
+      btnStop.disabled = !running;
       if (running) {
         btnStart.innerHTML =
           '<span class="spinner-border spinner-border-sm me-2"></span>Đang xử lý ảnh...';
         progressBar.classList.add("progress-bar-animated");
       } else {
         btnStart.innerHTML =
-          '<i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý &amp; Đóng gói ZIP';
+          '<i class="bi bi-play-circle-fill me-2"></i>Bắt đầu xử lý ảnh';
         progressBar.classList.remove("progress-bar-animated");
       }
     }
+
+    btnStop.addEventListener("click", () => {
+      if (!isProcessing) return;
+      if (batchAbortController) {
+        batchAbortController.abort();
+      }
+      btnStop.disabled = true;
+      appendLog("[Hệ thống] Đang dừng xử lý theo yêu cầu của bạn...", "log-warn");
+    });
 
     function resetProgressUI(total = 0) {
       resultCard.classList.add("d-none");
@@ -2164,6 +2656,7 @@
         progressStatusText.textContent = "Hoàn tất!";
 
         lastCompletedJob = {
+          mode: "server",
           job_id: d.job_id,
           zip_filename: d.zip_filename,
           download_url: d.download_url,
@@ -2301,7 +2794,7 @@
         return;
       }
 
-      // Client-side upload (Tab 1: selected images OR Tab 2: selected local folder)
+      // Client-side per-image streaming (Zero server storage, Zero SSE, Live View Grid + Browser ZIP)
       const filesToSend = getActiveClientFiles();
       if (filesToSend.length === 0) {
         showStartError(
@@ -2312,39 +2805,203 @@
         return;
       }
 
+      // If Admin explicitly wants a copy saved on a shared Server folder, use legacy server batch route
+      if (serverOutputDir) {
+        setProcessingState(true);
+        resetProgressUI(filesToSend.length);
+        consoleLog.innerHTML = "";
+        progressStatusText.textContent = `Đang tải lên ${filesToSend.length} ảnh...`;
+        appendLog(`[Upload] Đang gửi ${filesToSend.length} ảnh lên thư mục Server...`, "log-info");
+        try {
+          const formData = new FormData();
+          Object.entries(commonOptions).forEach(([k, v]) => formData.append(k, String(v)));
+          filesToSend.forEach((f) => formData.append("files", f, f.name));
+          const { ok, data } = await uploadFormDataWithProgress("/api/process/upload", formData);
+          if (!ok) {
+            setProcessingState(false);
+            showStartError(data.error || "Không thể bắt đầu xử lý.");
+            appendLog(`[Lỗi] ${data.error || "Upload thất bại"}`, "log-err");
+            return;
+          }
+          progressBar.style.width = "0%";
+          progressPercentText.textContent = "0%";
+          listenJobSSE(data.job_id, data.total);
+        } catch (err) {
+          setProcessingState(false);
+          showStartError(`Lỗi kết nối khi tải lên: ${err.message}`);
+          appendLog(`[Lỗi] ${err.message}`, "log-err");
+        }
+        return;
+      }
+
+      clearClientResults();
       setProcessingState(true);
       resetProgressUI(filesToSend.length);
       consoleLog.innerHTML = "";
-      progressStatusText.textContent = `Đang tải lên ${filesToSend.length} ảnh...`;
+      liveResultSection.classList.remove("d-none");
+
+      const opts = buildCurrentOptionsObject();
+      const total = filesToSend.length;
+      const outNames = allocateUniquePngNames(filesToSend);
+      const isAiMode = opts.remove_bg && opts.bg_mode === "ai";
+      const concurrency = isAiMode ? 1 : 3;
+      const startAll = performance.now();
+
+      batchAbortController = new AbortController();
+      const signal = batchAbortController.signal;
+
+      if (isAiMode) {
+        progressStatusText.textContent = `Đang nạp / tải model AI (${opts.ai_model})...`;
+        appendLog(
+          `[AI] Đang khởi tạo model "${opts.ai_model}" (lần đầu chưa có trong models/ sẽ tự tải, vui lòng chờ)...`,
+          "log-info"
+        );
+        try {
+          const warmRes = await fetch("/api/ai-warmup", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ai_model: opts.ai_model }),
+            signal,
+          });
+          const warmData = await warmRes.json();
+          if (!warmRes.ok) {
+            throw new Error(warmData.error || "Không thể khởi tạo model AI.");
+          }
+          appendLog(`[AI] ✔ Model "${warmData.ai_model}" đã sẵn sàng (${warmData.ms} ms).`, "log-ok");
+        } catch (err) {
+          setProcessingState(false);
+          batchAbortController = null;
+          if (err && err.name === "AbortError") {
+            progressStatusText.textContent = "Đã dừng!";
+            appendLog("[Hệ thống] Đã dừng trước khi xử lý.", "log-warn");
+          } else {
+            progressBar.classList.add("bg-danger");
+            progressStatusText.textContent = "Khởi tạo AI thất bại!";
+            showStartError(err.message);
+            appendLog(`[Lỗi AI] ${err.message}`, "log-err");
+          }
+          return;
+        }
+      }
+
       appendLog(
-        `[Upload] Đang gửi ${filesToSend.length} ảnh từ máy bạn lên máy chủ...`,
+        `[Bắt đầu] Xử lý từng ảnh trực tiếp (${total} ảnh • ${isAiMode ? "AI rembg tuần tự tối ưu RAM" : `${concurrency} luồng song song`}) — Không lưu file lên server.`,
         "log-info"
       );
 
-      try {
-        const formData = new FormData();
-        Object.entries(commonOptions).forEach(([k, v]) => formData.append(k, String(v)));
-        filesToSend.forEach((f) => formData.append("files", f, f.name));
+      let nextIndex = 0;
+      let completed = 0;
+      let successCount = 0;
+      let errorCount = 0;
+      let stoppedByUser = false;
 
-        const { ok, data } = await uploadFormDataWithProgress("/api/process/upload", formData);
-        if (!ok) {
-          setProcessingState(false);
-          showStartError(data.error || "Không thể bắt đầu xử lý.");
-          appendLog(`[Lỗi] ${data.error || "Upload thất bại"}`, "log-err");
-          return;
+      async function runWorker() {
+        while (true) {
+          if (signal.aborted) {
+            stoppedByUser = true;
+            return;
+          }
+          const idx = nextIndex++;
+          if (idx >= total) return;
+
+          const file = filesToSend[idx];
+          const srcName = file.webkitRelativePath || file.name;
+          const outName = outNames[idx];
+          progressStatusText.textContent = `Đang xử lý (${completed + 1}/${total}): ${file.name}`;
+
+          try {
+            const res = await processOneFileRequest(file, opts, signal);
+            const objectUrl = URL.createObjectURL(res.blob);
+            const item = {
+              id: idx,
+              file,
+              srcName,
+              outName,
+              blob: res.blob,
+              objectUrl,
+              width: res.width,
+              height: res.height,
+              size: res.size,
+              ms: res.ms,
+              selected: true,
+            };
+            clientProcessedItems.push(item);
+            renderLiveResultCard(item);
+            successCount++;
+            completed++;
+            appendLog(
+              `[${completed}/${total}] ✔ ${srcName} → ${outName} (${res.width}×${res.height}, ${formatBytes(res.size)}, ${res.ms} ms)`,
+              "log-ok"
+            );
+          } catch (err) {
+            if (err && err.name === "AbortError") {
+              stoppedByUser = true;
+              return;
+            }
+            errorCount++;
+            completed++;
+            appendLog(`[${completed}/${total}] ✖ ${srcName} — Lỗi: ${err.message}`, "log-err");
+          }
+
+          const pct = Math.round((completed / total) * 1000) / 10;
+          progressBar.style.width = `${pct}%`;
+          progressBar.setAttribute("aria-valuenow", String(pct));
+          progressPercentText.textContent = `${pct}%`;
+          statProcessed.textContent = `${completed} / ${total}`;
+          statSuccess.textContent = String(successCount);
+          statError.textContent = String(errorCount);
+          updateLiveSelectionSummary();
         }
+      }
 
-        progressBar.style.width = "0%";
-        progressPercentText.textContent = "0%";
+      const workerCount = Math.min(concurrency, total);
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+      const totalMs = Math.round(performance.now() - startAll);
+      setProcessingState(false);
+      batchAbortController = null;
+
+      if (successCount > 0) {
+        const zipFilename = normalizeClientZipFilename(zipName);
+        const totalOutBytes = clientProcessedItems.reduce((acc, i) => acc + (i.size || 0), 0);
+
+        progressBar.classList.add(stoppedByUser ? "bg-info" : "bg-success");
+        progressStatusText.textContent = stoppedByUser
+          ? `Đã dừng (${successCount}/${total} ảnh đã xong)`
+          : "Hoàn tất! Xem ảnh bên dưới rồi bấm tải ZIP.";
+
+        lastCompletedJob = {
+          mode: "client",
+          zip_filename: zipFilename,
+        };
+
+        if (resultCardTitle) {
+          resultCardTitle.textContent = stoppedByUser
+            ? `Đã dừng — giữ lại ${successCount} ảnh đã xử lý!`
+            : "Hoàn tất xử lý! Sẵn sàng xem & đóng gói ZIP tại máy bạn.";
+        }
+        resultZipName.textContent = zipFilename;
+        resultZipSize.textContent = `${successCount} ảnh • ${formatBytes(totalOutBytes)}`;
+        resultServerPathRow.classList.add("d-none");
+        resultElapsedText.textContent =
+          `Tổng thời gian: ${formatDuration(totalMs)} • Thành công: ${successCount}/${total} • Lỗi: ${errorCount}`;
+        btnDownloadZip.href = "#";
+        btnOpenZipGallery.disabled = false;
+        resultCard.classList.remove("d-none");
+        updateLiveSelectionSummary();
+
         appendLog(
-          `[Bắt đầu] Máy chủ đã nhận ${data.total} ảnh → Bắt đầu xử lý song song...`,
+          `[Hoàn tất] Xong ${successCount}/${total} ảnh trong ${formatDuration(totalMs)}. Bạn có thể xem/bỏ chọn ảnh ở mục 6 rồi bấm "Đóng gói & Tải ZIP".`,
           "log-info"
         );
-        listenJobSSE(data.job_id, data.total);
-      } catch (err) {
-        setProcessingState(false);
-        showStartError(`Lỗi kết nối khi tải lên: ${err.message}`);
-        appendLog(`[Lỗi] ${err.message}`, "log-err");
+
+        if (!stoppedByUser && autoDownloadZip.checked) {
+          await downloadClientZip(false);
+        }
+      } else {
+        progressBar.classList.add("bg-danger");
+        progressStatusText.textContent = stoppedByUser ? "Đã dừng." : "Không có ảnh nào xử lý thành công.";
+        liveResultSection.classList.add("d-none");
       }
     });
 
