@@ -277,9 +277,15 @@
       object-fit: contain;
     }
 
+    .modal-compare {
+      max-width: min(96vw, 1600px);
+      width: 96vw;
+    }
+
     .lightbox-stage {
-      min-height: 360px;
-      max-height: 68vh;
+      min-height: 420px;
+      height: 74vh;
+      max-height: 80vh;
       border-radius: 10px;
       display: flex;
       align-items: center;
@@ -290,7 +296,7 @@
 
     .lightbox-stage img {
       max-width: 100%;
-      max-height: 64vh;
+      max-height: 100%;
       object-fit: contain;
     }
 
@@ -603,7 +609,7 @@
               <div class="p-3 rounded-3 border bg-light-subtle">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                   <label for="aiModelSelect" class="form-label small fw-semibold mb-0">
-                    <i class="bi bi-cpu text-success me-1"></i>Chọn model AI (rembg)
+                    <i class="bi bi-cpu text-success me-1"></i>Chọn model
                   </label>
                   <span class="badge text-bg-light border text-dark" style="font-size: 0.7rem;">
                     ONNX CPU • Lưu offline tại <code>models/</code>
@@ -931,7 +937,7 @@
                 title="Xanh lá Chroma"></button>
               <button type="button" class="swatch-btn bg-solid-blue" data-bg="bg-solid-blue"
                 title="Xanh dương"></button>
-              <button type="button" class="swatch-btn bg-solid-magenta" data-bg="bg-solid-magenta"
+              <button type="button" class="swatch-btn bg-solid-pink" data-bg="bg-solid-pink"
                 title="Hồng đậm"></button>
             </div>
 
@@ -1054,13 +1060,14 @@
     </div>
   </div>
 
-  <!-- Zoom Lightbox Modal for Edge Inspection -->
+  <!-- Large Side-by-Side Comparison Lightbox Modal -->
   <div class="modal fade" id="lightboxModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-compare modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header py-2 flex-wrap gap-2">
-          <h6 class="modal-title fw-bold text-truncate mb-0" id="lightboxTitle">Soi chi tiết ảnh</h6>
+          <h6 class="modal-title fw-bold text-truncate mb-0" id="lightboxTitle">So sánh ảnh gốc &amp; sau xử lý</h6>
           <div class="d-flex align-items-center gap-1 ms-auto me-2" id="lightboxBackdropSwatches">
+            <span class="small text-muted me-1">Nền soi:</span>
             <button type="button" class="swatch-btn bg-check-dark active" data-bg="bg-check-dark"
               title="Caro tối"></button>
             <button type="button" class="swatch-btn bg-check-light" data-bg="bg-check-light" title="Caro sáng"></button>
@@ -1072,9 +1079,30 @@
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <div class="modal-body p-2">
-          <div id="lightboxStage" class="lightbox-stage bg-check-dark">
-            <img id="lightboxImg" alt="Ảnh phóng to" />
+        <div class="modal-body p-3">
+          <div class="row g-3">
+            <div class="col-md-6" id="lightboxOrigCol">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-semibold text-secondary">
+                  <i class="bi bi-image me-1"></i>Ảnh gốc
+                </span>
+                <span class="small text-muted" id="lightboxOrigMeta"></span>
+              </div>
+              <div id="lightboxOrigStage" class="lightbox-stage bg-check-dark">
+                <img id="lightboxOrigImg" alt="Ảnh gốc" />
+              </div>
+            </div>
+            <div class="col-md-6" id="lightboxResultCol">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-semibold text-primary">
+                  <i class="bi bi-stars me-1"></i>Ảnh sau xử lý
+                </span>
+                <span class="small text-muted" id="lightboxResultMeta"></span>
+              </div>
+              <div id="lightboxResultStage" class="lightbox-stage bg-check-dark">
+                <img id="lightboxResultImg" alt="Ảnh sau xử lý" />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1235,8 +1263,14 @@
     const btnGalleryPrev = document.getElementById("btnGalleryPrev");
     const btnGalleryNext = document.getElementById("btnGalleryNext");
     const lightboxTitle = document.getElementById("lightboxTitle");
-    const lightboxStage = document.getElementById("lightboxStage");
-    const lightboxImg = document.getElementById("lightboxImg");
+    const lightboxOrigCol = document.getElementById("lightboxOrigCol");
+    const lightboxResultCol = document.getElementById("lightboxResultCol");
+    const lightboxOrigMeta = document.getElementById("lightboxOrigMeta");
+    const lightboxResultMeta = document.getElementById("lightboxResultMeta");
+    const lightboxOrigStage = document.getElementById("lightboxOrigStage");
+    const lightboxResultStage = document.getElementById("lightboxResultStage");
+    const lightboxOrigImg = document.getElementById("lightboxOrigImg");
+    const lightboxResultImg = document.getElementById("lightboxResultImg");
 
     // Optional Server Browse DOM (exists only when ENABLE_SERVER_BROWSE=true)
     const sourceDirInput = document.getElementById("sourceDirInput");
@@ -1710,6 +1744,7 @@
     function clearClientResults() {
       clientProcessedItems.forEach((item) => {
         if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+        if (item.origUrl) URL.revokeObjectURL(item.origUrl);
       });
       clientProcessedItems = [];
       liveResultGrid.innerHTML = "";
@@ -1823,9 +1858,15 @@
       img.alt = item.outName;
       stage.appendChild(img);
       stage.addEventListener("click", () => {
+        if (!item.origUrl && item.file) {
+          item.origUrl = URL.createObjectURL(item.file);
+        }
         openLightbox(
           item.objectUrl,
-          `${item.outName} (${item.width}×${item.height} • ${formatBytes(item.size)})`
+          `So sánh: ${item.outName}`,
+          item.origUrl || "",
+          item.file ? `${item.srcName} • ${formatBytes(item.file.size)}` : item.srcName,
+          `${item.width}×${item.height} • ${formatBytes(item.size)} • ${item.ms} ms`
         );
       });
 
@@ -2030,7 +2071,7 @@
       document.querySelectorAll(".swatch-btn").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.bg === bgClass);
       });
-      [previewOrigStage, previewResultStage, lightboxStage].forEach((el) => {
+      [previewOrigStage, previewResultStage, lightboxOrigStage, lightboxResultStage].forEach((el) => {
         if (!el) return;
         BACKDROP_CLASSES.forEach((c) => el.classList.remove(c));
         el.classList.add(bgClass);
@@ -2190,8 +2231,10 @@
 
         previewOrigImg.src = data.orig_data_url;
         previewResultImg.src = data.preview_data_url;
-        previewResultImg.dataset.title = `${data.src_name} (${data.output_format} • ${data.out_width}×${data.out_height})`;
-        previewOrigImg.dataset.title = `Ảnh gốc: ${data.src_name} (${data.orig_width}×${data.orig_height})`;
+        previewOrigImg.dataset.meta = `${data.orig_width}×${data.orig_height}`;
+        previewResultImg.dataset.meta = `${data.out_width}×${data.out_height} • ${data.output_format} • ${formatBytes(data.output_size)}`;
+        previewResultImg.dataset.title = `So sánh: ${data.src_name}`;
+        previewOrigImg.dataset.title = `So sánh: ${data.src_name}`;
 
         if (data.has_transparency) {
           previewTransparencyBadge.className = "badge text-bg-success px-2 py-1";
@@ -2230,20 +2273,41 @@
     btnPrevSample.addEventListener("click", () => stepSample(-1));
     btnNextSample.addEventListener("click", () => stepSample(1));
 
-    function openLightbox(srcUrl, titleText) {
-      if (!srcUrl) return;
-      lightboxImg.src = srcUrl;
-      lightboxTitle.textContent = titleText || "Soi chi tiết ảnh";
+    function openLightbox(resultUrl, titleText, origUrl = "", origMeta = "", resultMeta = "") {
+      if (!resultUrl && !origUrl) return;
+      const hasBoth = Boolean(origUrl && resultUrl);
+      if (hasBoth) {
+        lightboxOrigCol.classList.remove("d-none");
+        lightboxResultCol.className = "col-md-6";
+        lightboxOrigImg.src = origUrl;
+        lightboxResultImg.src = resultUrl;
+        lightboxOrigMeta.textContent = origMeta || "";
+        lightboxResultMeta.textContent = resultMeta || "";
+      } else {
+        lightboxOrigCol.classList.add("d-none");
+        lightboxResultCol.className = "col-12";
+        lightboxOrigImg.removeAttribute("src");
+        lightboxResultImg.src = resultUrl || origUrl;
+        lightboxOrigMeta.textContent = "";
+        lightboxResultMeta.textContent = resultMeta || origMeta || "";
+      }
+      lightboxTitle.textContent = titleText || "So sánh ảnh gốc & sau xử lý";
       applyBackdrop(currentBackdrop);
       lightboxModal.show();
     }
 
-    previewOrigImg.addEventListener("click", () =>
-      openLightbox(previewOrigImg.src, previewOrigImg.dataset.title)
-    );
-    previewResultImg.addEventListener("click", () =>
-      openLightbox(previewResultImg.src, previewResultImg.dataset.title)
-    );
+    function openPreviewCompareLightbox() {
+      openLightbox(
+        previewResultImg.src,
+        previewResultImg.dataset.title || "So sánh ảnh gốc & sau xử lý",
+        previewOrigImg.src,
+        previewOrigImg.dataset.meta || "",
+        previewResultImg.dataset.meta || ""
+      );
+    }
+
+    previewOrigImg.addEventListener("click", openPreviewCompareLightbox);
+    previewResultImg.addEventListener("click", openPreviewCompareLightbox);
 
     // ---------------------------------------------------------------------
     // Post-Batch ZIP Inspection Gallery Modal

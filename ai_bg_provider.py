@@ -52,20 +52,6 @@ SUPPORTED_AI_MODELS: List[Dict[str, Any]] = [
             "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
         ),
     },
-    {
-        "id": "silueta",
-        "label": "Silueta (Nhanh)",
-        "desc": "Nhẹ & nhanh cho lô hàng trăm ảnh, độ chính xác tốt (~43 MB).",
-        "size_mb": 43,
-        "filenames": ("silueta.onnx",),
-    },
-    {
-        "id": "u2netp",
-        "label": "U2Net-P (Siêu nhẹ)",
-        "desc": "Model nhỏ nhất (~5 MB), chạy CPU cực nhanh cho lô lớn.",
-        "size_mb": 5,
-        "filenames": ("u2netp.onnx",),
-    },
 ]
 
 SUPPORTED_AI_MODEL_MAP: Dict[str, Dict[str, Any]] = {m["id"]: m for m in SUPPORTED_AI_MODELS}
