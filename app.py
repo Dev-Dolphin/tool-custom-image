@@ -75,6 +75,12 @@ try:
 except ValueError:
     ZIP_TTL_SECONDS = 3600
 
+try:
+    _env_min_kb = max(0, int(os.environ.get("MIN_COMPRESS_SIZE_KB", "400")))
+except ValueError:
+    _env_min_kb = 400
+MIN_COMPRESS_SIZE_BYTES = _env_min_kb * 1024
+
 MAX_STORED_JOBS = 100
 
 
@@ -353,7 +359,11 @@ def build_zip_output_path(
     return candidate_path, candidate_name
 
 
-def allocate_unique_output_names(items: List[Tuple[str, str]], out_ext: str) -> List[Tuple[str, str, str]]:
+def allocate_unique_output_names(
+    items: List[Tuple[str, str]],
+    out_ext: str,
+    keep_jpg_format: bool = False,
+) -> List[Tuple[str, str, str]]:
     """
     Pre-assign deterministic, collision-free output filenames with _1, _2 suffixes.
     Input items: [(src_path, original_display_name), ...]
@@ -361,11 +371,13 @@ def allocate_unique_output_names(items: List[Tuple[str, str]], out_ext: str) -> 
     """
     used_lower = set()
     allocated: List[Tuple[str, str, str]] = []
-    ext = out_ext.lower().lstrip(".")
+    default_ext = out_ext.lower().lstrip(".")
 
     for src_path, display_name in items:
         base_file = os.path.basename(display_name)
-        stem = sanitize_filename(os.path.splitext(base_file)[0], fallback="image")
+        raw_stem, raw_ext = os.path.splitext(base_file)
+        stem = sanitize_filename(raw_stem, fallback="image")
+        ext = "jpg" if (keep_jpg_format and raw_ext.lower() in (".jpg", ".jpeg")) else default_ext
         candidate = f"{stem}.{ext}"
         if candidate.lower() in used_lower:
             idx = 1
@@ -450,27 +462,102 @@ def parse_int_clamped(val: Any, default: int, min_val: int, max_val: int) -> int
     return max(min_val, min(max_val, num))
 
 
-def compute_target_size(
+def compute_resize_plan(
     orig_w: int,
     orig_h: int,
     target_w: Optional[int],
     target_h: Optional[int],
-    keep_aspect: bool,
-) -> Tuple[int, int]:
+    resize_mode: str = "contain",
+    max_dimension: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Compute exact resize plan while supporting aspect-preserving framing:
+    - No manual width/height: optionally downscale long edge to max_dimension (keeps aspect).
+    - Single dimension (width OR height):
+      * contain / cover: scales proportionally to preserve original aspect ratio.
+      * stretch: replaces only the given dimension, keeping the other original.
+    - Both width AND height:
+      * contain: scales proportionally to fit inside (width, height), then center-pads canvas.
+      * cover: scales proportionally to cover (width, height), then center-crops.
+      * stretch: stretches directly to (width, height).
+    """
+    mode = resize_mode if resize_mode in ("contain", "cover", "stretch") else "contain"
+
     if target_w is None and target_h is None:
-        return orig_w, orig_h
+        if max_dimension is not None and max_dimension > 0 and max(orig_w, orig_h) > max_dimension:
+            scale = max_dimension / max(orig_w, orig_h)
+            rw = max(1, round(orig_w * scale))
+            rh = max(1, round(orig_h * scale))
+            return {"resize_wh": (rw, rh), "final_wh": (rw, rh), "action": "resize"}
+        return {"resize_wh": (orig_w, orig_h), "final_wh": (orig_w, orig_h), "action": "none"}
 
-    if keep_aspect:
-        if target_w is not None and target_h is not None:
-            scale = min(target_w / orig_w, target_h / orig_h)
-            return max(1, round(orig_w * scale)), max(1, round(orig_h * scale))
-        if target_w is not None:
+    if target_w is None or target_h is None:
+        if mode == "stretch":
+            rw = target_w or orig_w
+            rh = target_h or orig_h
+        elif target_w is not None:
             scale = target_w / orig_w
-            return target_w, max(1, round(orig_h * scale))
-        scale = target_h / orig_h
-        return max(1, round(orig_w * scale)), target_h
+            rw = target_w
+            rh = max(1, round(orig_h * scale))
+        else:
+            scale = target_h / orig_h
+            rw = max(1, round(orig_w * scale))
+            rh = target_h
+        action = "none" if (rw, rh) == (orig_w, orig_h) else "resize"
+        return {"resize_wh": (rw, rh), "final_wh": (rw, rh), "action": action}
 
-    return (target_w or orig_w), (target_h or orig_h)
+    if mode == "stretch":
+        action = "none" if (target_w, target_h) == (orig_w, orig_h) else "resize"
+        return {"resize_wh": (target_w, target_h), "final_wh": (target_w, target_h), "action": action}
+
+    if mode == "cover":
+        scale = max(target_w / orig_w, target_h / orig_h)
+        cov_w = max(target_w, round(orig_w * scale))
+        cov_h = max(target_h, round(orig_h * scale))
+        if (cov_w, cov_h) == (target_w, target_h):
+            action = "none" if (cov_w, cov_h) == (orig_w, orig_h) else "resize"
+        else:
+            action = "cover"
+        return {"resize_wh": (cov_w, cov_h), "final_wh": (target_w, target_h), "action": action}
+
+    # mode == "contain"
+    scale = min(target_w / orig_w, target_h / orig_h)
+    fit_w = max(1, min(target_w, round(orig_w * scale)))
+    fit_h = max(1, min(target_h, round(orig_h * scale)))
+    if (fit_w, fit_h) == (target_w, target_h):
+        action = "none" if (fit_w, fit_h) == (orig_w, orig_h) else "resize"
+    else:
+        action = "contain"
+    return {"resize_wh": (fit_w, fit_h), "final_wh": (target_w, target_h), "action": action}
+
+
+def _center_crop_image(img: Image.Image, target_w: int, target_h: int) -> Image.Image:
+    w, h = img.size
+    if (w, h) == (target_w, target_h):
+        return img
+    left = max(0, (w - target_w) // 2)
+    top = max(0, (h - target_h) // 2)
+    return img.crop((left, top, left + target_w, top + target_h))
+
+
+def _center_pad_image(img: Image.Image, target_w: int, target_h: int, out_fmt: str) -> Image.Image:
+    w, h = img.size
+    if (w, h) == (target_w, target_h):
+        return img
+    offset_x = (target_w - w) // 2
+    offset_y = (target_h - h) // 2
+    if out_fmt == "JPEG":
+        canvas = Image.new("RGB", (target_w, target_h), (255, 255, 255))
+        if "A" in img.getbands():
+            rgba = img.convert("RGBA")
+            canvas.paste(rgba, (offset_x, offset_y), mask=rgba.getchannel("A"))
+        else:
+            canvas.paste(img.convert("RGB"), (offset_x, offset_y))
+        return canvas
+    canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    src_rgba = img if img.mode == "RGBA" else img.convert("RGBA")
+    canvas.paste(src_rgba, (offset_x, offset_y))
+    return canvas
 
 
 def _box_mean(x: np.ndarray, r: int) -> np.ndarray:
@@ -937,32 +1024,187 @@ def _valid_icc(icc: Any) -> Optional[bytes]:
     return None
 
 
+def resolve_output_format(src_ext: str, options: Dict[str, Any]) -> str:
+    """
+    Determine actual output format:
+    - Always PNG when background removal is active (requires alpha channel).
+    - Keep JPEG when input is .jpg/.jpeg AND keep_jpg_format=True AND remove_bg=False
+      so compressing JPG photos produces tiny web files instead of bloated PNGs.
+    """
+    if options.get("remove_bg"):
+        return "PNG"
+    if options.get("keep_jpg_format", False) and (src_ext or "").strip().lower() in (".jpg", ".jpeg"):
+        return "JPEG"
+    return "PNG"
+
+
+def _encode_jpeg_optimized(
+    img: Image.Image,
+    compression: str,
+    icc_bytes: Optional[bytes],
+    dpi_tuple: Optional[Tuple[float, float]],
+) -> bytes:
+    """
+    Encode JPEG according to chosen compression preset (only used for .jpg inputs without remove_bg):
+    - original: Quality 95, 4:4:4 full chroma, preserves ICC & DPI.
+    - balanced: Quality 88, progressive, strips heavy ICC metadata (~40-60% smaller).
+    - web:      Quality 82, progressive, ideal for production e-commerce (~75-90% smaller).
+    - compact:  Quality 72, progressive, smallest web payload (~85-94% smaller).
+    """
+    if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGB", rgba.size, (255, 255, 255))
+        bg.paste(rgba, mask=rgba.getchannel("A"))
+        rgb = bg
+    elif img.mode != "RGB":
+        rgb = img.convert("RGB")
+    else:
+        rgb = img
+
+    quality_map = {
+        "original": (95, 0, False),
+        "balanced": (88, 2, True),
+        "web": (82, 2, True),
+        "compact": (72, 2, True),
+    }
+    q, subsampling, progressive = quality_map.get(compression, (95, 0, False))
+
+    buf = io.BytesIO()
+    save_kwargs: Dict[str, Any] = {
+        "format": "JPEG",
+        "quality": q,
+        "subsampling": subsampling,
+        "optimize": True,
+    }
+    if progressive:
+        save_kwargs["progressive"] = True
+    if compression == "original" and icc_bytes:
+        save_kwargs["icc_profile"] = icc_bytes
+    if dpi_tuple:
+        save_kwargs["dpi"] = dpi_tuple
+
+    rgb.save(buf, **save_kwargs)
+    data = buf.getvalue()
+    buf.close()
+    return data
+
+
+def _encode_png_optimized(
+    img: Image.Image,
+    compression: str,
+    icc_bytes: Optional[bytes],
+    dpi_tuple: Optional[Tuple[float, float]],
+) -> bytes:
+    """
+    Encode PNG according to chosen compression preset:
+    - original: 32-bit/24-bit lossless PNG (compress_level=3), preserves ICC & DPI (legacy default).
+    - balanced: 32-bit/24-bit lossless PNG (compress_level=6, optimize=True), strips heavy ICC metadata.
+    - web:      TinyPNG-style 256-color FASTOCTREE PNG-8 with full RGBA transparency (65-85% smaller).
+    - compact:  128-color FASTOCTREE PNG-8 with full RGBA transparency (75-90% smaller).
+    """
+    buf = io.BytesIO()
+    if compression in ("web", "compact") and img.mode != "L":
+        colors = 256 if compression == "web" else 128
+        if img.mode in ("RGB", "RGBA"):
+            q_src = img
+        elif img.mode == "P" and "transparency" in img.info:
+            q_src = img.convert("RGBA")
+        else:
+            q_src = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+
+        quantized = q_src.quantize(
+            colors=colors,
+            method=Image.Quantize.FASTOCTREE,
+            dither=Image.Dither.NONE,
+        )
+        save_kwargs: Dict[str, Any] = {
+            "format": "PNG",
+            "compress_level": 6,
+            "optimize": True,
+        }
+        if dpi_tuple:
+            save_kwargs["dpi"] = dpi_tuple
+        quantized.save(buf, **save_kwargs)
+    elif compression == "balanced" or (compression in ("web", "compact") and img.mode == "L"):
+        save_kwargs = {"format": "PNG", "compress_level": 6, "optimize": True}
+        if dpi_tuple:
+            save_kwargs["dpi"] = dpi_tuple
+        img.save(buf, **save_kwargs)
+    else:
+        save_kwargs = {"format": "PNG", "compress_level": 3}
+        if icc_bytes:
+            save_kwargs["icc_profile"] = icc_bytes
+        if dpi_tuple:
+            save_kwargs["dpi"] = dpi_tuple
+        img.save(buf, **save_kwargs)
+
+    data = buf.getvalue()
+    buf.close()
+    return data
+
+
+def _should_skip_reduction(orig_size: Optional[int]) -> bool:
+    """Skip resolution/quality reduction when original file is already under MIN_COMPRESS_SIZE_BYTES (400 KB)."""
+    return orig_size is not None and MIN_COMPRESS_SIZE_BYTES > 0 and orig_size < MIN_COMPRESS_SIZE_BYTES
+
+
+def _can_passthrough_raw(
+    orig_size: Optional[int],
+    src_ext: str,
+    out_fmt: str,
+    options: Dict[str, Any],
+    exif_orientation: Any = 1,
+) -> bool:
+    """Return True if an already-small (<400 KB) image needs no edits and can pass through byte-for-byte."""
+    if not _should_skip_reduction(orig_size):
+        return False
+    if options.get("remove_bg"):
+        return False
+    if options.get("width") is not None or options.get("height") is not None:
+        return False
+    if options.get("sharpen", "none") != "none" or options.get("auto_enhance", False):
+        return False
+    if exif_orientation not in (None, 1):
+        return False
+    ext = (src_ext or "").lower()
+    return (out_fmt == "PNG" and ext == ".png") or (out_fmt == "JPEG" and ext in (".jpg", ".jpeg"))
+
+
 def process_pil_image(
     img: Image.Image,
     options: Dict[str, Any],
     icc_profile: Any = None,
     dpi: Any = None,
+    src_ext: str = "",
+    orig_size: Optional[int] = None,
 ) -> Tuple[Image.Image, bytes]:
-    """Run background removal, supersampled LANCZOS resize, quality enhancement, and lossless PNG encoding."""
+    """Run background removal, supersampled LANCZOS resize, quality enhancement, and PNG/JPEG encoding."""
     icc_bytes = _valid_icc(icc_profile if icc_profile is not None else img.info.get("icc_profile"))
     dpi_tuple = _valid_dpi(dpi if dpi is not None else img.info.get("dpi"))
+    skip_reduction = _should_skip_reduction(orig_size)
 
     orig_w, orig_h = img.size
-    new_w, new_h = compute_target_size(
+    plan = compute_resize_plan(
         orig_w,
         orig_h,
         options["width"],
         options["height"],
-        options["keep_aspect"],
+        resize_mode=options.get("resize_mode", "contain"),
+        max_dimension=None if skip_reduction else options.get("max_dimension"),
     )
-    need_resize = (new_w, new_h) != (orig_w, orig_h)
+    resize_w, resize_h = plan["resize_wh"]
+    final_w, final_h = plan["final_wh"]
+    resize_action = plan["action"]
+    need_resize = (resize_w, resize_h) != (orig_w, orig_h)
     do_remove_bg = bool(options["remove_bg"])
+    out_fmt = resolve_output_format(src_ext, options)
 
-    # 2. Remove background BEFORE final downscale so LANCZOS produces crisp supersampled edges
+    # 2. Remove background BEFORE final downscale so LANCZOS produces crisp supersampled edges.
+    #    For large originals downscaled >2x, pre-scale to 2x target to save server CPU & RAM.
     if do_remove_bg:
-        if need_resize and max(orig_w, orig_h) > 2400 and max(orig_w, orig_h) > max(new_w, new_h) * 2:
-            ss_w = min(orig_w, max(new_w * 2, 1))
-            ss_h = min(orig_h, max(new_h * 2, 1))
+        if need_resize and max(orig_w, orig_h) > 1800 and max(orig_w, orig_h) > max(resize_w, resize_h) * 2:
+            ss_w = min(orig_w, max(resize_w * 2, 1))
+            ss_h = min(orig_h, max(resize_h * 2, 1))
             if img.mode == "P":
                 img = img.convert("RGBA" if "transparency" in img.info else "RGB")
             img = img.resize((ss_w, ss_h), Image.Resampling.LANCZOS)
@@ -978,43 +1220,57 @@ def process_pil_image(
             zero_transparent_rgb=False,
         )
 
-    # 3. Resize with LANCZOS if width/height provided
-    if img.size != (new_w, new_h):
+    # 3. Resize with LANCZOS (+ center-crop for "cover" mode)
+    if img.size != (resize_w, resize_h):
         if img.mode == "P":
             img = img.convert("RGBA" if "transparency" in img.info else "RGB")
-        img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        img = img.resize((resize_w, resize_h), Image.Resampling.LANCZOS)
+    if resize_action == "cover" and img.size != (final_w, final_h):
+        img = _center_crop_image(img, final_w, final_h)
 
-    # 4. Normalize color mode for lossless PNG output
+    # 4. Normalize color mode for PNG/JPEG output
     if not do_remove_bg:
-        if img.mode == "CMYK":
+        if out_fmt == "JPEG":
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+        elif img.mode == "CMYK":
             img = img.convert("RGB")
         elif img.mode == "P" and "transparency" in img.info:
             img = img.convert("RGBA")
         elif img.mode not in ("RGB", "RGBA", "L", "LA"):
             img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
 
-    # 5. Optional non-AI quality enhancement (runs while alpha margin holds clean foreground RGB)
+    # 5. Optional non-AI quality enhancement (runs before contain-padding so UnsharpMask never halos pad seams)
     img = enhance_image_quality(
         img,
         sharpen=options.get("sharpen", "none"),
         auto_enhance=options.get("auto_enhance", False),
     )
 
-    # 6. Zero RGB on strictly transparent pixels right before encoding for compact PNG
+    # 6. Zero RGB on strictly transparent pixels right before padding/encoding for compact PNG
     if do_remove_bg:
         img = _zero_transparent_rgb(img)
 
-    # 7. High-fidelity lossless PNG encode preserving ICC color profile and DPI
-    buf = io.BytesIO()
-    save_kwargs: Dict[str, Any] = {"format": "PNG", "compress_level": 3}
-    if icc_bytes:
-        save_kwargs["icc_profile"] = icc_bytes
-    if dpi_tuple:
-        save_kwargs["dpi"] = dpi_tuple
-    img.save(buf, **save_kwargs)
+    # 6b. Center-pad onto target canvas for "contain" mode (transparent for PNG, white for JPEG)
+    if resize_action == "contain" and img.size != (final_w, final_h):
+        img = _center_pad_image(img, final_w, final_h, out_fmt=out_fmt)
 
-    data = buf.getvalue()
-    buf.close()
+    # 7. High-fidelity or web-optimized encode (PNG or kept JPEG)
+    compression = "original" if skip_reduction else options.get("png_compression", "balanced")
+    if out_fmt == "JPEG":
+        data = _encode_jpeg_optimized(
+            img,
+            compression=compression,
+            icc_bytes=icc_bytes,
+            dpi_tuple=dpi_tuple,
+        )
+    else:
+        data = _encode_png_optimized(
+            img,
+            compression=compression,
+            icc_bytes=icc_bytes,
+            dpi_tuple=dpi_tuple,
+        )
     return img, data
 
 
@@ -1060,14 +1316,24 @@ def encode_original_for_preview(img: Image.Image, max_side: int = 1200) -> str:
 
 def process_single_image(src_path: str, options: Dict[str, Any]) -> bytes:
     """Process one image file according to options and return encoded output bytes."""
+    src_ext = os.path.splitext(src_path)[1].lower()
+    orig_size = os.path.getsize(src_path) if os.path.isfile(src_path) else None
+    out_fmt = resolve_output_format(src_ext, options)
+
     with Image.open(src_path) as opened:
+        exif_orientation = opened.getexif().get(274, 1)
+        if _can_passthrough_raw(orig_size, src_ext, out_fmt, options, exif_orientation):
+            with open(src_path, "rb") as raw_fp:
+                return raw_fp.read()
         icc_profile = opened.info.get("icc_profile")
         dpi = opened.info.get("dpi")
         # 1. Auto-orient based on EXIF
         img = ImageOps.exif_transpose(opened)
         img.load()
 
-    _, data = process_pil_image(img, options, icc_profile=icc_profile, dpi=dpi)
+    _, data = process_pil_image(
+        img, options, icc_profile=icc_profile, dpi=dpi, src_ext=src_ext, orig_size=orig_size
+    )
     return data
 
 
@@ -1223,11 +1489,28 @@ def extract_processing_options(data: Dict[str, Any]) -> Dict[str, Any]:
     if sharpen not in ("none", "light", "medium", "strong"):
         sharpen = "none"
 
+    png_compression = str(data.get("png_compression", "balanced")).strip().lower()
+    if png_compression not in ("original", "balanced", "web", "compact"):
+        png_compression = "balanced"
+
+    raw_resize_mode = str(data.get("resize_mode", "")).strip().lower()
+    if raw_resize_mode in ("contain", "cover", "stretch"):
+        resize_mode = raw_resize_mode
+    else:
+        resize_mode = "contain" if parse_bool(data.get("keep_aspect"), default=True) else "stretch"
+    keep_aspect = resize_mode != "stretch"
+    req_width = parse_positive_int(data.get("width"))
+    req_height = parse_positive_int(data.get("height"))
+
     return {
-        "width": parse_positive_int(data.get("width")),
-        "height": parse_positive_int(data.get("height")),
-        "keep_aspect": parse_bool(data.get("keep_aspect"), default=True),
+        "width": req_width,
+        "height": req_height,
+        "resize_mode": resize_mode,
+        "max_dimension": parse_positive_int(data.get("max_dimension")),
+        "keep_aspect": keep_aspect,
         "output_format": "PNG",
+        "png_compression": png_compression,
+        "keep_jpg_format": parse_bool(data.get("keep_jpg_format"), default=True),
         "sharpen": sharpen,
         "auto_enhance": parse_bool(data.get("auto_enhance"), default=False),
         "remove_bg": remove_bg,
@@ -1299,6 +1582,7 @@ def api_process_one():
     raw_bytes = file_storage.read()
     if not raw_bytes:
         return jsonify({"error": "File ảnh bị rỗng."}), 400
+    orig_size = len(raw_bytes)
 
     options = extract_processing_options(request.form)
     if options["remove_bg"] and options["bg_mode"] == "ai":
@@ -1307,26 +1591,46 @@ def api_process_one():
             return jsonify({"error": ai_status["message"]}), 400
 
     try:
+        src_ext = os.path.splitext(file_storage.filename)[1].lower()
+        out_fmt = resolve_output_format(src_ext, options)
+        out_ext = "jpg" if out_fmt == "JPEG" else "png"
+        out_mime = "image/jpeg" if out_fmt == "JPEG" else "image/png"
+
         with Image.open(io.BytesIO(raw_bytes)) as opened:
+            exif_orientation = opened.getexif().get(274, 1)
             icc_profile = opened.info.get("icc_profile")
             dpi = opened.info.get("dpi")
             orig_img = ImageOps.exif_transpose(opened)
             orig_img.load()
-        del raw_bytes
 
-        processed_img, encoded_bytes = process_pil_image(
-            orig_img, options, icc_profile=icc_profile, dpi=dpi
-        )
-        out_w, out_h = processed_img.size
-        has_transparency, transparent_percent = compute_transparency_stats(processed_img)
-        del processed_img
+        if _can_passthrough_raw(orig_size, src_ext, out_fmt, options, exif_orientation):
+            out_w, out_h = orig_img.size
+            has_transparency, transparent_percent = compute_transparency_stats(orig_img)
+            encoded_bytes = raw_bytes
+            del orig_img
+        else:
+            del raw_bytes
+            processed_img, encoded_bytes = process_pil_image(
+                orig_img,
+                options,
+                icc_profile=icc_profile,
+                dpi=dpi,
+                src_ext=src_ext,
+                orig_size=orig_size,
+            )
+            out_w, out_h = processed_img.size
+            has_transparency, transparent_percent = compute_transparency_stats(processed_img)
+            del processed_img
 
         elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
         return Response(
             encoded_bytes,
-            mimetype="image/png",
+            mimetype=out_mime,
             headers={
                 "Cache-Control": "no-store",
+                "X-Orig-Size": str(orig_size),
+                "X-Out-Format": out_fmt,
+                "X-Out-Ext": out_ext,
                 "X-Out-Width": str(out_w),
                 "X-Out-Height": str(out_h),
                 "X-Process-Ms": str(elapsed_ms),
@@ -1511,9 +1815,11 @@ def api_preview():
             raw_bytes = file_storage.read()
             if not raw_bytes:
                 return jsonify({"error": "File ảnh mẫu bị rỗng."}), 400
+            orig_size = len(raw_bytes)
             options = extract_processing_options(request.form)
             src_name = os.path.basename(file_storage.filename)
             with Image.open(io.BytesIO(raw_bytes)) as opened:
+                exif_orientation = opened.getexif().get(274, 1)
                 icc_profile = opened.info.get("icc_profile")
                 dpi = opened.info.get("dpi")
                 orig_img = ImageOps.exif_transpose(opened)
@@ -1530,9 +1836,13 @@ def api_preview():
             ext = os.path.splitext(source_file)[1].lower()
             if ext not in SUPPORTED_EXTENSIONS:
                 return jsonify({"error": "Định dạng file mẫu không được hỗ trợ."}), 400
+            with open(source_file, "rb") as raw_fp:
+                raw_bytes = raw_fp.read()
+            orig_size = len(raw_bytes)
             options = extract_processing_options(payload)
             src_name = os.path.basename(source_file)
-            with Image.open(source_file) as opened:
+            with Image.open(io.BytesIO(raw_bytes)) as opened:
+                exif_orientation = opened.getexif().get(274, 1)
                 icc_profile = opened.info.get("icc_profile")
                 dpi = opened.info.get("dpi")
                 orig_img = ImageOps.exif_transpose(opened)
@@ -1540,22 +1850,36 @@ def api_preview():
 
         orig_w, orig_h = orig_img.size
         orig_data_url = encode_original_for_preview(orig_img)
+        src_ext = os.path.splitext(src_name)[1].lower()
+        fmt = resolve_output_format(src_ext, options)
+        mime = "image/jpeg" if fmt == "JPEG" else "image/png"
 
-        processed_img, encoded_bytes = process_pil_image(
-            orig_img.copy(), options, icc_profile=icc_profile, dpi=dpi
-        )
+        if _can_passthrough_raw(orig_size, src_ext, fmt, options, exif_orientation):
+            processed_img = orig_img
+            encoded_bytes = raw_bytes
+        else:
+            processed_img, encoded_bytes = process_pil_image(
+                orig_img.copy(),
+                options,
+                icc_profile=icc_profile,
+                dpi=dpi,
+                src_ext=src_ext,
+                orig_size=orig_size,
+            )
         out_w, out_h = processed_img.size
         has_transparency, transparent_percent = compute_transparency_stats(processed_img)
 
-        # For huge full-res images, cap preview display payload while preserving exact stats
+        # Keep exact encoded preview payload when already compact (so user sees true compressed quality),
+        # only thumbnail huge uncompressed PNGs (> 1.5 MB and > 1400 px) to keep preview snappy.
         preview_display_bytes = encoded_bytes
-        fmt = "PNG"
-        mime = "image/png"
-        if max(out_w, out_h) > 1400:
+        if max(out_w, out_h) > 1400 and len(encoded_bytes) > 1_500_000:
             disp_img = processed_img.copy()
             disp_img.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
             disp_buf = io.BytesIO()
-            disp_img.save(disp_buf, format="PNG", compress_level=1)
+            if fmt == "JPEG":
+                disp_img.convert("RGB").save(disp_buf, format="JPEG", quality=85)
+            else:
+                disp_img.save(disp_buf, format="PNG", compress_level=1)
             preview_display_bytes = disp_buf.getvalue()
             disp_buf.close()
 
@@ -1567,6 +1891,7 @@ def api_preview():
                 "src_name": src_name,
                 "orig_width": orig_w,
                 "orig_height": orig_h,
+                "orig_size": orig_size,
                 "out_width": out_w,
                 "out_height": out_h,
                 "output_format": fmt,
@@ -1625,7 +1950,8 @@ def api_process_upload():
             saved_items.append((temp_file_path, orig_name))
 
         out_ext = format_to_ext(options["output_format"])
-        tasks = allocate_unique_output_names(saved_items, out_ext)
+        keep_jpg = (not options["remove_bg"]) and bool(options.get("keep_jpg_format", True))
+        tasks = allocate_unique_output_names(saved_items, out_ext, keep_jpg_format=keep_jpg)
 
         job = ProcessingJob(
             job_id=job_id,
@@ -1700,7 +2026,8 @@ def api_process_folder():
         return jsonify({"error": f"Không thể truy cập/tạo thư mục lưu ZIP: {exc}"}), 400
 
     out_ext = format_to_ext(options["output_format"])
-    tasks = allocate_unique_output_names([(p, disp) for p, disp, _ in found], out_ext)
+    keep_jpg = (not options["remove_bg"]) and bool(options.get("keep_jpg_format", True))
+    tasks = allocate_unique_output_names([(p, disp) for p, disp, _ in found], out_ext, keep_jpg_format=keep_jpg)
 
     job = ProcessingJob(
         job_id=job_id,

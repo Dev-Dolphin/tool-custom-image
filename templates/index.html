@@ -482,79 +482,150 @@
           </div>
         </div>
 
-        <!-- 2. Resize & Output Format -->
-        <div class="studio-card p-3 p-md-4 mb-4">
-          <div class="d-flex justify-content-between align-items-center mb-3">
+        <!-- 2. Resize Dimensions (Toggleable) -->
+        <div class="studio-card p-3 p-md-4 mb-4" id="resizeCard">
+          <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="card-section-title">
               <i class="bi bi-aspect-ratio text-primary"></i>
-              <span>2. Resize, Định dạng &amp; Chất lượng ảnh</span>
+              <span>2. Resize kích thước ảnh</span>
             </div>
-            <span class="badge text-bg-light border text-secondary">
-              <i class="bi bi-palette2 me-1 text-primary"></i>Giữ EXIF, ICC màu &amp; DPI
-            </span>
-          </div>
-
-          <div class="row g-3 mb-3">
-            <div class="col-sm-6">
-              <label for="widthInput" class="form-label small fw-semibold">Width (px)</label>
-              <input type="number" class="form-control" id="widthInput" min="1" placeholder="Để trống = giữ nguyên" />
-            </div>
-            <div class="col-sm-6">
-              <label for="heightInput" class="form-label small fw-semibold">Height (px)</label>
-              <input type="number" class="form-control" id="heightInput" min="1" placeholder="Để trống = giữ nguyên" />
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="enableResizeToggle" />
+              <label class="form-check-label small fw-semibold" for="enableResizeToggle">Bật resize</label>
             </div>
           </div>
 
-          <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" id="keepAspect" checked />
-            <label class="form-check-label small" for="keepAspect">
-              Giữ nguyên tỷ lệ khung hình (<code>LANCZOS</code>)
-            </label>
-          </div>
-
-          <div>
-            <div class="text-success small">
-              <i class="bi bi-shield-check me-1"></i>
-              <strong>Định dạng xuất PNG Lossless 100%:</strong> hỗ trợ nền trong suốt, giữ nguyên chất lượng từng
-              pixel, bảo toàn hồ sơ màu ICC &amp; DPI gốc.
+          <div id="resizeSettingsPanel" class="mt-3 disabled-section">
+            <div class="row g-3 mb-3">
+              <div class="col-sm-6">
+                <label for="widthInput" class="form-label small fw-semibold">Width (px)</label>
+                <input type="number" class="form-control" id="widthInput" min="1" placeholder="Để trống = giữ nguyên" />
+              </div>
+              <div class="col-sm-6">
+                <label for="heightInput" class="form-label small fw-semibold">Height (px)</label>
+                <input type="number" class="form-control" id="heightInput" min="1"
+                  placeholder="Để trống = giữ nguyên" />
+              </div>
             </div>
 
-            <!-- Optional Non-AI Quality Enhancement -->
-            <div class="border-top mt-3 pt-3">
-              <div class="row g-3 align-items-center">
-                <div class="col-sm-6">
-                  <label for="sharpenSelect" class="form-label small fw-semibold mb-1">
-                    <i class="bi bi-stars text-primary me-1"></i>Tăng độ nét (Unsharp Mask)
-                  </label>
-                  <select class="form-select form-select-sm" id="sharpenSelect">
-                    <option value="none" selected>Tắt (Giữ nguyên nét gốc)</option>
-                    <option value="light">Nhẹ (Khuyên dùng khi Resize)</option>
-                    <option value="medium">Vừa (Sắc nét rõ chi tiết)</option>
-                    <option value="strong">Mạnh (Ảnh hơi mờ / chữ nhỏ)</option>
-                  </select>
+            <div>
+              <label for="resizeModeSelect" class="form-label small fw-semibold mb-1">
+                Kiểu resize (<code>LANCZOS</code>)
+              </label>
+              <select class="form-select form-select-sm" id="resizeModeSelect">
+                <option value="contain" selected>Giữ tỷ lệ — Vừa khung &amp; đệm nền (Khuyên dùng)</option>
+                <option value="cover">Giữ tỷ lệ — Phủ kín &amp; cắt giữa (Crop)</option>
+                <option value="stretch">Ép đúng kích thước (Stretch — có thể méo)</option>
+              </select>
+              <div class="text-muted mt-1" id="resizeModeHint" style="font-size: 0.72rem;">
+                Giữ nguyên tỷ lệ vật thể (không méo, không mất góc). Nhập đủ 2 cạnh sẽ tự đệm nền trong suốt (PNG)
+                hoặc trắng (JPG); chỉ nhập 1 cạnh sẽ tự tính cạnh còn lại.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Resolution & File Size Reduction (Toggleable Separate Section) -->
+        <div class="studio-card p-3 p-md-4 mb-4" id="compressCard">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="card-section-title">
+              <i class="bi bi-speedometer2 text-success"></i>
+              <span>3. Giảm dung lượng &amp; Độ phân giải (Web / Prod)</span>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="enableCompressToggle" />
+              <label class="form-check-label small fw-semibold" for="enableCompressToggle">Bật giảm dung lượng</label>
+            </div>
+          </div>
+
+          <div id="compressSettingsPanel" class="mt-3 disabled-section">
+            <div class="row g-2">
+              <div class="col-12">
+                <label for="maxDimensionSelect" class="form-label small fw-semibold mb-1">
+                  Giới hạn độ phân giải (Cạnh dài tối đa)
+                </label>
+                <select class="form-select form-select-sm" id="maxDimensionSelect">
+                  <option value="" selected>Giữ nguyên độ phân giải gốc</option>
+                  <option value="1600">1600 px (Web sắc nét HD)</option>
+                  <option value="1200">1200 px (Sản phẩm chuẩn — Khuyên dùng)</option>
+                  <option value="1000">1000 px (Sản phẩm gọn)</option>
+                  <option value="800">800 px (Nhẹ &amp; tải nhanh)</option>
+                  <option value="600">600 px (Thumbnail / Danh sách)</option>
+                </select>
+                <div class="text-muted mt-1" id="maxDimensionHint" style="font-size: 0.72rem;">
+                  Chỉ thu nhỏ khi ảnh lớn hơn mức chọn (không phóng to), mặc định nén chế độ <strong>Cân bằng</strong>.
+                  Ảnh gốc dưới <strong>400 KB</strong> sẽ tự động giữ nguyên, không giảm thêm.
                 </div>
-                <div class="col-sm-6">
-                  <div class="form-check form-switch mt-sm-3 mb-0">
-                    <input class="form-check-input" type="checkbox" role="switch" id="autoEnhanceToggle" />
-                    <label class="form-check-label small fw-semibold" for="autoEnhanceToggle">
-                      Tối ưu ánh sáng &amp; màu sắc nhẹ
-                    </label>
-                  </div>
-                  <div class="text-muted" style="font-size: 0.74rem;">
-                    Tăng độ trong ảnh (không làm lệch màu viền trong suốt)
-                  </div>
+              </div>
+              <div class="col-sm-6 d-none">
+                <label for="pngCompressionSelect" class="form-label small fw-semibold mb-1">
+                  Mức nén dung lượng ảnh
+                </label>
+                <select class="form-select form-select-sm" id="pngCompressionSelect">
+                  <option value="balanced" selected>Cân bằng — Tối ưu nhẹ (PNG -25% / JPG Q88)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-check form-switch mt-3 pt-2 border-top mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="keepJpgToggle" checked />
+              <label class="form-check-label small fw-semibold" for="keepJpgToggle">
+                Giữ đuôi <code>.jpg</code> cho ảnh JPG khi không tách nền (nén nhẹ tối đa cho ảnh chụp)
+              </label>
+              <div class="text-muted" id="keepJpgHint" style="font-size: 0.72rem;">
+                Ảnh <code>.png</code> hoặc ảnh có bật <strong>Tách nền</strong> vẫn luôn xuất <code>.png</code> giữ
+                nền trong suốt.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Sharpen & Color Auto-Enhance (Toggleable Separate Section) -->
+        <div class="studio-card p-3 p-md-4 mb-4" id="enhanceCard">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="card-section-title">
+              <i class="bi bi-stars text-primary"></i>
+              <span>4. Tăng độ nét &amp; Tối ưu màu sắc</span>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="enableEnhanceToggle" />
+              <label class="form-check-label small fw-semibold" for="enableEnhanceToggle">Bật tăng nét / màu</label>
+            </div>
+          </div>
+
+          <div id="enhanceSettingsPanel" class="mt-3 disabled-section">
+            <div class="row g-3 align-items-center">
+              <div class="col-sm-6">
+                <label for="sharpenSelect" class="form-label small fw-semibold mb-1">
+                  Tăng độ nét (Unsharp Mask)
+                </label>
+                <select class="form-select form-select-sm" id="sharpenSelect">
+                  <option value="none" selected>Tắt (Giữ nguyên nét gốc)</option>
+                  <option value="light">Nhẹ (Khuyên dùng khi Resize)</option>
+                  <option value="medium">Vừa (Sắc nét rõ chi tiết)</option>
+                  <option value="strong">Mạnh (Ảnh hơi mờ / chữ nhỏ)</option>
+                </select>
+              </div>
+              <div class="col-sm-6">
+                <div class="form-check form-switch mt-sm-3 mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="autoEnhanceToggle" />
+                  <label class="form-check-label small fw-semibold" for="autoEnhanceToggle">
+                    Tối ưu ánh sáng &amp; màu sắc nhẹ
+                  </label>
+                </div>
+                <div class="text-muted" style="font-size: 0.74rem;">
+                  Tăng độ trong ảnh (không làm lệch màu viền trong suốt)
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 3. Background Removal, Edge Smoothing & Live Preview -->
+        <!-- 5. Background Removal, Edge Smoothing & Live Preview (Toggleable) -->
         <div class="studio-card p-3 p-md-4 mb-4" id="bgCard">
           <div class="d-flex justify-content-between align-items-center mb-2">
             <div class="card-section-title">
               <i class="bi bi-magic text-primary"></i>
-              <span>3. Tách nền &amp; Làm mượt viền</span>
+              <span>5. Tách nền &amp; Làm mượt viền</span>
             </div>
             <div class="form-check form-switch mb-0">
               <input class="form-check-input" type="checkbox" role="switch" id="removeBgToggle" />
@@ -747,11 +818,11 @@
             </div>
           </div>
 
-          <!-- 4. Save ZIP on User's Device & Start Button -->
+          <!-- 6. Save ZIP on User's Device & Start Button -->
           <div class="studio-card p-3 p-md-4">
             <div class="card-section-title mb-3">
               <i class="bi bi-file-earmark-zip text-primary"></i>
-              <span>4. Lưu file ZIP về máy của bạn</span>
+              <span>6. Lưu file ZIP về máy của bạn</span>
             </div>
 
             <div class="mb-3">
@@ -834,7 +905,7 @@
             <div class="d-flex justify-content-between align-items-center mb-3">
               <div class="card-section-title">
                 <i class="bi bi-terminal-fill text-primary"></i>
-                <span>5. Tiến trình xử lý &amp; Nhật ký</span>
+                <span>Tiến trình xử lý &amp; Nhật ký</span>
               </div>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClearLog">
                 <i class="bi bi-eraser me-1"></i>Xóa log
@@ -919,7 +990,7 @@
           <div>
             <div class="card-section-title">
               <i class="bi bi-grid-3x3-gap-fill text-primary"></i>
-              <span>6. Xem kiểm tra ảnh kết quả &amp; Đóng gói ZIP tại máy bạn</span>
+              <span>Xem kiểm tra ảnh kết quả &amp; Đóng gói ZIP tại máy bạn</span>
             </div>
             <div class="small text-muted mt-1" id="liveSelectedSummary">Chưa có ảnh nào</div>
           </div>
@@ -1177,9 +1248,20 @@
     const btnRepickClientFolder = document.getElementById("btnRepickClientFolder");
     const btnClearClientFolder = document.getElementById("btnClearClientFolder");
 
+    const enableResizeToggle = document.getElementById("enableResizeToggle");
+    const resizeSettingsPanel = document.getElementById("resizeSettingsPanel");
     const widthInput = document.getElementById("widthInput");
     const heightInput = document.getElementById("heightInput");
-    const keepAspect = document.getElementById("keepAspect");
+    const resizeModeSelect = document.getElementById("resizeModeSelect");
+    const resizeModeHint = document.getElementById("resizeModeHint");
+    const enableCompressToggle = document.getElementById("enableCompressToggle");
+    const compressSettingsPanel = document.getElementById("compressSettingsPanel");
+    const maxDimensionSelect = document.getElementById("maxDimensionSelect");
+    const pngCompressionSelect = document.getElementById("pngCompressionSelect");
+    const keepJpgToggle = document.getElementById("keepJpgToggle");
+    const keepJpgHint = document.getElementById("keepJpgHint");
+    const enableEnhanceToggle = document.getElementById("enableEnhanceToggle");
+    const enhanceSettingsPanel = document.getElementById("enhanceSettingsPanel");
     const sharpenSelect = document.getElementById("sharpenSelect");
     const autoEnhanceToggle = document.getElementById("autoEnhanceToggle");
 
@@ -1308,6 +1390,14 @@
     function formatDuration(ms) {
       if (ms < 1000) return `${ms} ms`;
       return `${(ms / 1000).toFixed(2)} giây`;
+    }
+
+    function formatSizeDelta(origBytes, newBytes) {
+      if (!origBytes || origBytes <= 0 || !newBytes || newBytes <= 0) return "";
+      const pct = Math.round(((newBytes - origBytes) / origBytes) * 100);
+      if (pct < 0) return `${pct}%`;
+      if (pct > 0) return `+${pct}%`;
+      return "0%";
     }
 
     function getSelectedBgMode() {
@@ -1722,19 +1812,21 @@
       return `${clean}.zip`;
     }
 
-    function allocateUniquePngNames(files) {
+    function allocateUniqueOutputNames(files, keepJpg = false) {
       const used = new Set();
       return files.map((file) => {
         const base = (file.name || "image").replace(/^.*[\\/]/, "");
         const dotIdx = base.lastIndexOf(".");
         const rawStem = dotIdx > 0 ? base.slice(0, dotIdx) : base;
+        const rawExt = dotIdx > 0 ? base.slice(dotIdx).toLowerCase() : "";
+        const ext = keepJpg && (rawExt === ".jpg" || rawExt === ".jpeg") ? "jpg" : "png";
         const stem =
           rawStem.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim().replace(/^\.+|\.+$/g, "") || "image";
-        let candidate = `${stem}.png`;
+        let candidate = `${stem}.${ext}`;
         if (used.has(candidate.toLowerCase())) {
           let i = 1;
-          while (used.has(`${stem}_${i}.png`.toLowerCase())) i++;
-          candidate = `${stem}_${i}.png`;
+          while (used.has(`${stem}_${i}.${ext}`.toLowerCase())) i++;
+          candidate = `${stem}_${i}.${ext}`;
         }
         used.add(candidate.toLowerCase());
         return candidate;
@@ -1756,6 +1848,7 @@
       const total = clientProcessedItems.length;
       const selected = clientProcessedItems.filter((i) => i.selected);
       const selBytes = selected.reduce((acc, i) => acc + (i.size || 0), 0);
+      const selOrigBytes = selected.reduce((acc, i) => acc + (i.origSize || 0), 0);
 
       if (total === 0) {
         liveSelectedSummary.textContent = "Chưa có ảnh nào";
@@ -1765,8 +1858,12 @@
         return;
       }
 
+      const deltaText = formatSizeDelta(selOrigBytes, selBytes);
+      const sizeSummary = selOrigBytes > 0
+        ? `${formatBytes(selOrigBytes)} → ${formatBytes(selBytes)}${deltaText ? ` (${deltaText})` : ""}`
+        : formatBytes(selBytes);
       liveSelectedSummary.textContent =
-        `Đã chọn ${selected.length} / ${total} ảnh để đóng gói ZIP • Tổng dung lượng ước tính: ${formatBytes(selBytes)}`;
+        `Đã chọn ${selected.length} / ${total} ảnh để đóng gói ZIP • Dung lượng: ${sizeSummary}`;
       btnLiveDownloadZip.disabled = selected.length === 0;
       btnLiveSaveAsZip.disabled = selected.length === 0;
       btnLiveDownloadZip.innerHTML =
@@ -1801,6 +1898,9 @@
       const blob = await res.blob();
       return {
         blob,
+        origSize: parseInt(res.headers.get("X-Orig-Size") || String(file.size || 0), 10),
+        outFormat: res.headers.get("X-Out-Format") || "PNG",
+        outExt: res.headers.get("X-Out-Ext") || "png",
         width: parseInt(res.headers.get("X-Out-Width") || "0", 10),
         height: parseInt(res.headers.get("X-Out-Height") || "0", 10),
         ms: parseInt(res.headers.get("X-Process-Ms") || "0", 10),
@@ -1876,10 +1976,14 @@
       title.className = "small fw-semibold text-truncate";
       title.title = item.outName;
       title.textContent = item.outName;
+      const formatCardMeta = (it) => {
+        const d = formatSizeDelta(it.origSize, it.size);
+        return `${it.width}×${it.height} • ${formatBytes(it.size)}${d ? ` (${d})` : ""} • ${it.ms} ms`;
+      };
       const meta = document.createElement("div");
       meta.className = "text-muted";
       meta.style.fontSize = "0.72rem";
-      meta.textContent = `${item.width}×${item.height} • ${formatBytes(item.size)} • ${item.ms} ms`;
+      meta.textContent = formatCardMeta(item);
 
       cb.addEventListener("change", () => {
         item.selected = cb.checked;
@@ -1901,14 +2005,26 @@
           if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
           item.blob = res.blob;
           item.objectUrl = URL.createObjectURL(res.blob);
+          if (res.outExt) {
+            const dotPos = item.outName.lastIndexOf(".");
+            const stemOnly = dotPos > 0 ? item.outName.slice(0, dotPos) : item.outName;
+            item.outName = `${stemOnly}.${res.outExt}`;
+            title.textContent = item.outName;
+            title.title = item.outName;
+          }
+          item.origSize = res.origSize;
           item.width = res.width;
           item.height = res.height;
           item.size = res.size;
           item.ms = res.ms;
           img.src = item.objectUrl;
-          meta.textContent = `${item.width}×${item.height} • ${formatBytes(item.size)} • ${item.ms} ms`;
+          meta.textContent = formatCardMeta(item);
           updateLiveSelectionSummary();
-          appendLog(`[Xử lý lại] ✔ ${item.outName} (${item.ms} ms)`, "log-ok");
+          const reDelta = formatSizeDelta(item.origSize, item.size);
+          appendLog(
+            `[Xử lý lại] ✔ ${item.outName} (${formatBytes(item.size)}${reDelta ? ` ${reDelta}` : ""}, ${item.ms} ms)`,
+            "log-ok"
+          );
         } catch (err) {
           appendLog(`[Xử lý lại] ✖ ${item.outName} — ${err.message}`, "log-err");
         } finally {
@@ -2017,7 +2133,14 @@
     // Format & Background Removal UI Sync
     // ---------------------------------------------------------------------
     function syncBgUI() {
+      const resizeEnabled = enableResizeToggle.checked;
+      const compressEnabled = enableCompressToggle.checked;
+      const enhanceEnabled = enableEnhanceToggle.checked;
       const bgEnabled = removeBgToggle.checked;
+
+      resizeSettingsPanel.classList.toggle("disabled-section", !resizeEnabled);
+      compressSettingsPanel.classList.toggle("disabled-section", !compressEnabled);
+      enhanceSettingsPanel.classList.toggle("disabled-section", !enhanceEnabled);
       bgSettingsPanel.classList.toggle("disabled-section", !bgEnabled);
 
       const mode = getSelectedBgMode();
@@ -2032,6 +2155,33 @@
       }
 
       smoothRadiusSlider.disabled = !smoothEdgesToggle.checked;
+
+      const hasManualSize =
+        resizeEnabled && Boolean(widthInput.value.trim() || heightInput.value.trim());
+      if (resizeModeSelect && resizeModeHint) {
+        const rm = resizeModeSelect.value;
+        if (rm === "cover") {
+          resizeModeHint.textContent =
+            "Giữ nguyên tỷ lệ vật thể (không méo), phóng vừa kín khung Width × Height và cắt đều phần thừa 2 bên; chỉ nhập 1 cạnh sẽ tự tính cạnh còn lại.";
+        } else if (rm === "stretch") {
+          resizeModeHint.textContent =
+            "Kéo hoặc nén trực tiếp ảnh về đúng kích thước Width × Height đã nhập (có thể làm méo vật thể nếu khác tỷ lệ gốc).";
+        } else {
+          resizeModeHint.textContent =
+            "Giữ nguyên tỷ lệ vật thể (không méo, không mất góc). Nhập đủ 2 cạnh sẽ tự đệm nền trong suốt (PNG) hoặc trắng (JPG); chỉ nhập 1 cạnh sẽ tự tính cạnh còn lại.";
+        }
+      }
+      if (maxDimensionSelect) {
+        maxDimensionSelect.disabled = hasManualSize;
+      }
+      if (keepJpgToggle) {
+        keepJpgToggle.disabled = bgEnabled;
+        if (keepJpgHint) {
+          keepJpgHint.innerHTML = bgEnabled
+            ? 'Đang bật <strong>Tách nền</strong> → tất cả ảnh tự động xuất <code>.png</code> để giữ nền trong suốt.'
+            : 'Ảnh <code>.png</code> hoặc ảnh có bật <strong>Tách nền</strong> vẫn luôn xuất <code>.png</code> giữ nền trong suốt.';
+        }
+      }
     }
 
     function onProcessingOptionChanged(delayMs = 220) {
@@ -2040,17 +2190,25 @@
       }
     }
 
+    enableResizeToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
+    enableCompressToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
+    enableEnhanceToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
     removeBgToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
     bgModeRadios.forEach((r) => r.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); }));
     if (aiModelSelect) {
       aiModelSelect.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(150); });
     }
     smoothEdgesToggle.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(120); });
+    maxDimensionSelect.addEventListener("change", () => onProcessingOptionChanged(120));
+    pngCompressionSelect.addEventListener("change", () => onProcessingOptionChanged(120));
+    keepJpgToggle.addEventListener("change", () => onProcessingOptionChanged(120));
     sharpenSelect.addEventListener("change", () => onProcessingOptionChanged(120));
     autoEnhanceToggle.addEventListener("change", () => onProcessingOptionChanged(120));
-    widthInput.addEventListener("change", () => onProcessingOptionChanged(250));
-    heightInput.addEventListener("change", () => onProcessingOptionChanged(250));
-    keepAspect.addEventListener("change", () => onProcessingOptionChanged(150));
+    widthInput.addEventListener("input", () => syncBgUI());
+    heightInput.addEventListener("input", () => syncBgUI());
+    widthInput.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(250); });
+    heightInput.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(250); });
+    resizeModeSelect.addEventListener("change", () => { syncBgUI(); onProcessingOptionChanged(150); });
 
     toleranceSlider.addEventListener("input", () => {
       toleranceValue.textContent = toleranceSlider.value;
@@ -2149,14 +2307,23 @@
     }
 
     function buildCurrentOptionsObject() {
+      const resizeOn = enableResizeToggle.checked;
+      const resizeMode = resizeModeSelect ? resizeModeSelect.value : "contain";
+      const compressOn = enableCompressToggle.checked;
+      const enhanceOn = enableEnhanceToggle.checked;
+      const removeBgOn = removeBgToggle.checked;
       return {
-        width: widthInput.value.trim(),
-        height: heightInput.value.trim(),
-        keep_aspect: keepAspect.checked,
+        width: resizeOn ? widthInput.value.trim() : "",
+        height: resizeOn ? heightInput.value.trim() : "",
+        resize_mode: resizeMode,
+        max_dimension: compressOn ? maxDimensionSelect.value : "",
+        keep_aspect: resizeMode !== "stretch",
         output_format: "PNG",
-        sharpen: sharpenSelect.value,
-        auto_enhance: autoEnhanceToggle.checked,
-        remove_bg: removeBgToggle.checked,
+        png_compression: compressOn ? pngCompressionSelect.value : "original",
+        keep_jpg_format: compressOn && !removeBgOn && keepJpgToggle.checked,
+        sharpen: enhanceOn ? sharpenSelect.value : "none",
+        auto_enhance: enhanceOn && autoEnhanceToggle.checked,
+        remove_bg: removeBgOn,
         bg_mode: getSelectedBgMode(),
         ai_model: aiModelSelect ? aiModelSelect.value : "isnet-general-use",
         tolerance: toleranceSlider.value,
@@ -2229,10 +2396,13 @@
           return;
         }
 
+        const prevDelta = formatSizeDelta(data.orig_size, data.output_size);
         previewOrigImg.src = data.orig_data_url;
         previewResultImg.src = data.preview_data_url;
-        previewOrigImg.dataset.meta = `${data.orig_width}×${data.orig_height}`;
-        previewResultImg.dataset.meta = `${data.out_width}×${data.out_height} • ${data.output_format} • ${formatBytes(data.output_size)}`;
+        previewOrigImg.dataset.meta =
+          `${data.orig_width}×${data.orig_height}${data.orig_size ? ` • ${formatBytes(data.orig_size)}` : ""}`;
+        previewResultImg.dataset.meta =
+          `${data.out_width}×${data.out_height} • ${data.output_format} • ${formatBytes(data.output_size)}${prevDelta ? ` (${prevDelta})` : ""}`;
         previewResultImg.dataset.title = `So sánh: ${data.src_name}`;
         previewOrigImg.dataset.title = `So sánh: ${data.src_name}`;
 
@@ -2246,8 +2416,11 @@
             `<i class="bi bi-exclamation-circle-fill me-1"></i>Chưa có vùng trong suốt (0%)`;
         }
 
+        const sizePair = data.orig_size
+          ? `${formatBytes(data.orig_size)} → ${formatBytes(data.output_size)}${prevDelta ? ` (${prevDelta})` : ""}`
+          : formatBytes(data.output_size);
         previewMetaText.textContent =
-          `${data.orig_width}×${data.orig_height} → ${data.out_width}×${data.out_height} • ${data.output_format} • ${formatBytes(data.output_size)} • ${data.ms} ms`;
+          `${data.orig_width}×${data.orig_height} → ${data.out_width}×${data.out_height} • ${sizePair} • ${data.ms} ms`;
       } catch (err) {
         if (err.name === "AbortError") return;
         previewErrorBox.textContent = `Lỗi khi xem trước: ${err.message}`;
@@ -2906,7 +3079,8 @@
 
       const opts = buildCurrentOptionsObject();
       const total = filesToSend.length;
-      const outNames = allocateUniquePngNames(filesToSend);
+      const keepJpg = !opts.remove_bg && opts.keep_jpg_format;
+      const outNames = allocateUniqueOutputNames(filesToSend, keepJpg);
       const isAiMode = opts.remove_bg && opts.bg_mode === "ai";
       const concurrency = isAiMode ? 1 : 3;
       const startAll = performance.now();
@@ -2983,6 +3157,7 @@
               outName,
               blob: res.blob,
               objectUrl,
+              origSize: res.origSize,
               width: res.width,
               height: res.height,
               size: res.size,
@@ -2993,8 +3168,12 @@
             renderLiveResultCard(item);
             successCount++;
             completed++;
+            const deltaLog = formatSizeDelta(res.origSize, res.size);
+            const sizeLog = res.origSize
+              ? `${formatBytes(res.origSize)} → ${formatBytes(res.size)}${deltaLog ? ` ${deltaLog}` : ""}`
+              : formatBytes(res.size);
             appendLog(
-              `[${completed}/${total}] ✔ ${srcName} → ${outName} (${res.width}×${res.height}, ${formatBytes(res.size)}, ${res.ms} ms)`,
+              `[${completed}/${total}] ✔ ${srcName} → ${outName} (${res.width}×${res.height}, ${sizeLog}, ${res.ms} ms)`,
               "log-ok"
             );
           } catch (err) {
