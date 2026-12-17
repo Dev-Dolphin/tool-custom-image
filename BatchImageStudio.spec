@@ -9,12 +9,15 @@ Builds `dist/BatchImageStudio/BatchImageStudio.exe`:
 """
 
 import os
+import sys
 from PyInstaller.utils.hooks import (
     collect_data_files,
     collect_dynamic_libs,
     collect_submodules,
     copy_metadata,
 )
+
+IS_MACOS = sys.platform == "darwin"
 
 datas = [
     ("templates", "templates"),
@@ -26,7 +29,7 @@ hiddenimports = [
     "ai_bg_provider",
     "waitress",
     "pystray",
-    "pystray._win32",
+    "pystray._darwin" if IS_MACOS else "pystray._win32",
     "onnxruntime",
     "onnxruntime.capi._pybind_state",
     "pooch",
@@ -34,6 +37,8 @@ hiddenimports = [
     "scipy.ndimage",
     "scipy.special.cython_special",
 ]
+if IS_MACOS:
+    hiddenimports += ["AppKit", "Foundation", "objc"]
 
 for pkg in ("rembg", "onnxruntime"):
     try:
@@ -59,7 +64,7 @@ for meta_pkg in ("rembg", "onnxruntime", "pooch", "pymatting", "scikit-image", "
     except Exception:
         pass
 
-icon_file = os.path.join("build", "app_icon.ico")
+icon_file = os.path.join("build", "app_icon.icns" if IS_MACOS else "app_icon.ico")
 icon_arg = icon_file if os.path.isfile(icon_file) else None
 
 a = Analysis(
@@ -116,3 +121,18 @@ coll = COLLECT(
     upx_exclude=[],
     name="BatchImageStudio",
 )
+
+if IS_MACOS:
+    app = BUNDLE(
+        coll,
+        name="BatchImageStudio.app",
+        icon=icon_arg,
+        bundle_identifier="com.devdolphin.batchimagestudio",
+        info_plist={
+            "CFBundleName": "Batch Image Studio",
+            "CFBundleDisplayName": "Batch Image Studio",
+            "CFBundleShortVersionString": "1.0.0",
+            "NSHighResolutionCapable": True,
+            "LSUIElement": True,
+        },
+    )

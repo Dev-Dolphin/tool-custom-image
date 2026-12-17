@@ -1,4 +1,5 @@
 -r requirements.txt
 waitress>=3.0.0
 pystray>=0.19.5
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"
 pyinstaller>=6.10.0

@@ -12,6 +12,7 @@ import ctypes
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -37,7 +38,12 @@ def _get_app_dir() -> str:
 
 
 def _get_local_appdata_dir() -> str:
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    if sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    elif os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     path = os.path.join(base, "BatchImageStudio")
     os.makedirs(path, exist_ok=True)
     return path
@@ -66,6 +72,13 @@ def _show_error_dialog(title: str, message: str) -> None:
     try:
         if os.name == "nt":
             ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
+        elif sys.platform == "darwin":
+            safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+            safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
+            subprocess.run(
+                ["osascript", "-e", f'display alert "{safe_title}" message "{safe_msg}" as critical'],
+                check=False,
+            )
     except Exception:
         pass
 
@@ -82,10 +95,37 @@ def _is_writable_dir(path: str) -> bool:
         return False
 
 
+def _sync_bundled_models(target_dir: str) -> None:
+    """Copy any preloaded .onnx models bundled inside a macOS .app or portable package into target_dir."""
+    candidates = [
+        os.path.join(getattr(sys, "_MEIPASS", _get_app_dir()), "models"),
+        os.path.join(_get_app_dir(), "models"),
+    ]
+    for src_dir in candidates:
+        if not os.path.isdir(src_dir) or os.path.abspath(src_dir) == os.path.abspath(target_dir):
+            continue
+        try:
+            for entry in os.scandir(src_dir):
+                if entry.is_file() and entry.name.lower().endswith(".onnx"):
+                    dest_file = os.path.join(target_dir, entry.name)
+                    if not os.path.exists(dest_file):
+                        shutil.copy2(entry.path, dest_file)
+        except OSError:
+            continue
+
+
 def _resolve_models_dir() -> str:
     env_dir = os.environ.get("U2NET_HOME", "").strip()
     if env_dir and _is_writable_dir(env_dir):
         return os.path.abspath(env_dir)
+
+    # On macOS, always store writable AI models in ~/Library/Application Support/BatchImageStudio/models
+    # so the app works reliably even inside /Applications or under Gatekeeper App Translocation.
+    if sys.platform == "darwin":
+        mac_models_dir = os.path.join(_get_local_appdata_dir(), "models")
+        os.makedirs(mac_models_dir, exist_ok=True)
+        _sync_bundled_models(mac_models_dir)
+        return os.path.abspath(mac_models_dir)
 
     portable_dir = os.path.join(_get_app_dir(), "models")
     if _is_writable_dir(portable_dir):
@@ -187,6 +227,8 @@ def _open_folder_in_explorer(folder_path: str) -> None:
         os.makedirs(folder_path, exist_ok=True)
         if os.name == "nt":
             os.startfile(folder_path)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", folder_path])
         else:
             subprocess.Popen(["xdg-open", folder_path])
     except Exception:
