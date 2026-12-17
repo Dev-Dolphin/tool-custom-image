@@ -6,11 +6,11 @@ on:
       macos_runner:
         description: "Chọn runner macOS trên GitHub Actions (đổi nếu 1 runner đang quá tải)"
         required: false
-        default: "macos-14"
+        default: "macos-15"
         type: choice
         options:
-          - "macos-14"
           - "macos-15"
+          - "macos-26"
           - "macos-latest"
       include_ai_model:
         description: "Đóng gói sẵn model AI isnet-general-use (~176 MB) để chạy 100% offline ngay"
@@ -29,7 +29,7 @@ permissions:
 jobs:
   build-macos:
     name: Build macOS Apple Silicon (.app)
-    runs-on: ${{ inputs.macos_runner || 'macos-14' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
