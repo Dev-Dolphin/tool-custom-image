@@ -8,8 +8,10 @@ AI Offline Background Removal Provider powered by `rembg` (ONNX Runtime CPU).
   trong `app.py` (viền mịn, hết lem trắng/đen và nhanh hơn `alpha_matting` mặc định của rembg trên CPU).
 """
 
+import gc
 import importlib.util
 import os
+import sys
 import threading
 from collections import OrderedDict
 from typing import Any, Dict, List, Optional
@@ -17,7 +19,11 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 from PIL import Image
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
 DEFAULT_AI_MODEL_DIR = os.path.abspath(
     os.environ.get("U2NET_HOME", "").strip()
     or os.environ.get("AI_MODEL_DIR", "").strip()
@@ -61,7 +67,7 @@ DEFAULT_AI_MODEL = (
     _env_default_model if _env_default_model in SUPPORTED_AI_MODEL_MAP else "isnet-general-use"
 )
 
-_MAX_CACHED_SESSIONS = 2
+_MAX_CACHED_SESSIONS = 1
 _SESSION_LOCK = threading.Lock()
 _SESSION_CACHE: "OrderedDict[str, Any]" = OrderedDict()
 
@@ -211,8 +217,12 @@ def ensure_ai_session_ready(model_name: Optional[str] = None) -> Any:
             ) from exc
 
         _SESSION_CACHE[model_id] = session
+        evicted = False
         while len(_SESSION_CACHE) > _MAX_CACHED_SESSIONS:
             _SESSION_CACHE.popitem(last=False)
+            evicted = True
+        if evicted:
+            gc.collect()
 
         return session
 

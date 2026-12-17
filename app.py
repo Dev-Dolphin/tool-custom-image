@@ -37,7 +37,14 @@ from ai_bg_provider import (
 # ---------------------------------------------------------------------------
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+RESOURCE_DIR = os.path.abspath(
+    getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+)
+BASE_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.abspath(__file__))
+)
 DEFAULT_OUTPUT_DIR = os.path.abspath(
     os.environ.get("OUTPUT_DIR", "").strip() or os.path.join(BASE_DIR, "output")
 )
@@ -71,6 +78,13 @@ MAX_CONCURRENT_JOBS = max(1, _env_max_jobs)
 JOB_EXECUTION_SEMAPHORE = threading.Semaphore(MAX_CONCURRENT_JOBS)
 
 try:
+    _env_max_img_ops = int(os.environ.get("MAX_CONCURRENT_IMAGE_OPS", "4"))
+except ValueError:
+    _env_max_img_ops = 4
+MAX_CONCURRENT_IMAGE_OPS = max(1, _env_max_img_ops)
+IMAGE_OP_SEMAPHORE = threading.Semaphore(MAX_CONCURRENT_IMAGE_OPS)
+
+try:
     ZIP_TTL_SECONDS = max(0, int(os.environ.get("ZIP_TTL_SECONDS", "3600")))
 except ValueError:
     ZIP_TTL_SECONDS = 3600
@@ -90,7 +104,11 @@ class LargeFormRequest(Request):
     max_form_parts = 10000
 
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=os.path.join(RESOURCE_DIR, "templates"),
+    static_folder=os.path.join(RESOURCE_DIR, "static"),
+)
 app.request_class = LargeFormRequest
 app.config["MAX_CONTENT_LENGTH"] = None  # Allow large multi-image uploads
 
@@ -1610,14 +1628,15 @@ def api_process_one():
             del orig_img
         else:
             del raw_bytes
-            processed_img, encoded_bytes = process_pil_image(
-                orig_img,
-                options,
-                icc_profile=icc_profile,
-                dpi=dpi,
-                src_ext=src_ext,
-                orig_size=orig_size,
-            )
+            with IMAGE_OP_SEMAPHORE:
+                processed_img, encoded_bytes = process_pil_image(
+                    orig_img,
+                    options,
+                    icc_profile=icc_profile,
+                    dpi=dpi,
+                    src_ext=src_ext,
+                    orig_size=orig_size,
+                )
             out_w, out_h = processed_img.size
             has_transparency, transparent_percent = compute_transparency_stats(processed_img)
             del processed_img

@@ -1,7 +1,12 @@
 # Virtual environments
 .venv/
+.venv-build/
 venv/
 env/
+
+# PyInstaller build outputs
+build/
+dist/
 
 # Python caches
 __pycache__/
